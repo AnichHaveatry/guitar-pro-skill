@@ -1,0 +1,12 @@
+{
+  "name": "guitar-pro-skill",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Deterministic .gp (Guitar Pro 7/8) read/compile/verify toolkit for the guitar-pro skill",
+  "dependencies": {
+    "@coderline/alphatab": "1.9.0",
+    "@xmldom/xmldom": "^0.8.11",
+    "fflate": "^0.8.2"
+  }
+}

@@ -1,0 +1,734 @@
+{
+  "format": "guitar-pro-ir/1",
+  "title": "",
+  "artist": "",
+  "album": "",
+  "tempo": 120,
+  "tracks": [
+    {
+      "name": "Overdriven Guitar",
+      "program": 29,
+      "tuning": [
+        40,
+        45,
+        50,
+        55,
+        59,
+        64
+      ],
+      "capo": 0,
+      "fretCount": 24,
+      "bars": [
+        {
+          "time": "4/4",
+          "key": "E",
+          "tripletFeel": "triplet16th",
+          "voices": [
+            [
+              {
+                "duration": "quarter",
+                "dynamic": "mf",
+                "notes": [
+                  {
+                    "string": 1,
+                    "fret": 1,
+                    "midi": 65,
+                    "marks": {
+                      "letRing": true,
+                      "ghost": true
+                    }
+                  }
+                ]
+              },
+              {
+                "duration": "eighth",
+                "dynamic": "mf",
+                "notes": [
+                  {
+                    "string": 2,
+                    "fret": 2,
+                    "midi": 61,
+                    "marks": {
+                      "letRing": true,
+                      "accent": "normal"
+                    }
+                  }
+                ]
+              },
+              {
+                "duration": "eighth",
+                "dynamic": "mf",
+                "notes": [
+                  {
+                    "string": 2,
+                    "fret": 3,
+                    "midi": 62,
+                    "marks": {
+                      "letRing": true,
+                      "accent": "heavy"
+                    }
+                  }
+                ]
+              },
+              {
+                "duration": "eighth",
+                "tuplet": [
+                  3,
+                  2
+                ],
+                "dynamic": "mf",
+                "notes": [
+                  {
+                    "string": 3,
+                    "fret": 4,
+                    "midi": 59,
+                    "marks": {
+                      "staccato": true,
+                      "slideOut": "shift",
+                      "palmMute": true
+                    }
+                  }
+                ]
+              },
+              {
+                "duration": "eighth",
+                "tuplet": [
+                  3,
+                  2
+                ],
+                "dynamic": "mf",
+                "notes": [
+                  {
+                    "string": 3,
+                    "fret": 5,
+                    "midi": 60,
+                    "marks": {
+                      "slideOut": "shift",
+                      "palmMute": true
+                    }
+                  }
+                ]
+              },
+              {
+                "duration": "eighth",
+                "tuplet": [
+                  3,
+                  2
+                ],
+                "dynamic": "mf",
+                "notes": [
+                  {
+                    "string": 3,
+                    "fret": 6,
+                    "midi": 61,
+                    "marks": {
+                      "palmMute": true
+                    }
+                  }
+                ]
+              },
+              {
+                "duration": "16th",
+                "dynamic": "mf",
+                "notes": [
+                  {
+                    "string": 4,
+                    "fret": 7,
+                    "midi": 57
+                  }
+                ]
+              },
+              {
+                "duration": "16th",
+                "dynamic": "mf",
+                "notes": [
+                  {
+                    "string": 4,
+                    "fret": 8,
+                    "midi": 58
+                  }
+                ]
+              },
+              {
+                "duration": "16th",
+                "dynamic": "mf",
+                "notes": [
+                  {
+                    "string": 4,
+                    "fret": 9,
+                    "midi": 59
+                  }
+                ]
+              },
+              {
+                "duration": "16th",
+                "dynamic": "mf",
+                "notes": [
+                  {
+                    "string": 4,
+                    "fret": 0,
+                    "midi": 50
+                  }
+                ]
+              }
+            ]
+          ]
+        },
+        {
+          "time": "4/4",
+          "key": "E",
+          "tripletFeel": "triplet16th",
+          "voices": [
+            [
+              {
+                "duration": "16th",
+                "tuplet": [
+                  3,
+                  2
+                ],
+                "dynamic": "mf",
+                "notes": [
+                  {
+                    "string": 5,
+                    "fret": 1,
+                    "midi": 46,
+                    "marks": {
+                      "slideIn": "above",
+                      "hopo": "start"
+                    }
+                  }
+                ]
+              },
+              {
+                "duration": "16th",
+                "tuplet": [
+                  3,
+                  2
+                ],
+                "dynamic": "mf",
+                "notes": [
+                  {
+                    "string": 5,
+                    "fret": 2,
+                    "midi": 47,
+                    "marks": {
+                      "hopo": "both"
+                    }
+                  }
+                ]
+              },
+              {
+                "duration": "16th",
+                "tuplet": [
+                  3,
+                  2
+                ],
+                "dynamic": "mf",
+                "notes": [
+                  {
+                    "string": 5,
+                    "fret": 1,
+                    "midi": 46,
+                    "marks": {
+                      "hopo": "stop"
+                    }
+                  }
+                ]
+              },
+              {
+                "duration": "32nd",
+                "dynamic": "mf",
+                "notes": [
+                  {
+                    "string": 6,
+                    "fret": 4,
+                    "midi": 44,
+                    "marks": {
+                      "slideIn": "below",
+                      "slideOut": "legato"
+                    }
+                  }
+                ]
+              },
+              {
+                "duration": "32nd",
+                "dynamic": "mf",
+                "notes": [
+                  {
+                    "string": 6,
+                    "fret": 5,
+                    "midi": 45,
+                    "marks": {
+                      "slideOut": "legato"
+                    }
+                  }
+                ]
+              },
+              {
+                "duration": "32nd",
+                "dynamic": "mf",
+                "notes": [
+                  {
+                    "string": 6,
+                    "fret": 6,
+                    "midi": 46,
+                    "marks": {
+                      "slideOut": "legato"
+                    }
+                  }
+                ]
+              },
+              {
+                "duration": "32nd",
+                "dynamic": "mf",
+                "notes": [
+                  {
+                    "string": 6,
+                    "fret": 7,
+                    "midi": 47,
+                    "marks": {
+                      "slideOut": "up"
+                    }
+                  }
+                ]
+              },
+              {
+                "duration": "eighth",
+                "dynamic": "mf",
+                "notes": [
+                  {
+                    "string": 6,
+                    "fret": 8,
+                    "midi": 48,
+                    "marks": {
+                      "bend": {
+                        "origin": 0,
+                        "originOffset": 0,
+                        "middle": 50,
+                        "middleOffset1": 12,
+                        "middleOffset2": 12,
+                        "destination": 100,
+                        "destinationOffset": 25
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "duration": "eighth",
+                "dynamic": "mf",
+                "notes": [
+                  {
+                    "string": 6,
+                    "fret": 9,
+                    "midi": 49,
+                    "marks": {
+                      "tie": "start",
+                      "bend": {
+                        "origin": 0,
+                        "originOffset": 0,
+                        "middle": 100,
+                        "middleOffset1": 17,
+                        "middleOffset2": 34,
+                        "destination": 0,
+                        "destinationOffset": 50
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "duration": "eighth",
+                "dynamic": "mf",
+                "notes": [
+                  {
+                    "string": 6,
+                    "fret": 9,
+                    "midi": 49,
+                    "marks": {
+                      "tie": "stop"
+                    }
+                  }
+                ]
+              },
+              {
+                "duration": "eighth",
+                "dynamic": "mf",
+                "notes": [
+                  {
+                    "string": 6,
+                    "fret": 10,
+                    "midi": 50,
+                    "marks": {
+                      "slideOut": "down"
+                    }
+                  }
+                ]
+              },
+              {
+                "duration": "eighth",
+                "dynamic": "mf",
+                "notes": [
+                  {
+                    "string": 6,
+                    "fret": 0,
+                    "midi": 40,
+                    "marks": {
+                      "dead": true
+                    }
+                  }
+                ]
+              },
+              {
+                "duration": "32nd",
+                "dynamic": "mf",
+                "grace": "onBeat",
+                "notes": [
+                  {
+                    "string": 6,
+                    "fret": 10,
+                    "midi": 50,
+                    "marks": {
+                      "slideOut": "legato"
+                    }
+                  }
+                ]
+              },
+              {
+                "duration": "eighth",
+                "dynamic": "mf",
+                "notes": [
+                  {
+                    "string": 6,
+                    "fret": 11,
+                    "midi": 51,
+                    "marks": {
+                      "vibrato": "slight",
+                      "tie": "start"
+                    }
+                  }
+                ]
+              }
+            ]
+          ]
+        },
+        {
+          "time": "4/4",
+          "key": "E",
+          "tripletFeel": "triplet16th",
+          "voices": [
+            [
+              {
+                "duration": "eighth",
+                "dynamic": "mf",
+                "notes": [
+                  {
+                    "string": 6,
+                    "fret": 11,
+                    "midi": 51,
+                    "marks": {
+                      "vibrato": "slight",
+                      "tie": "stop"
+                    }
+                  }
+                ]
+              },
+              {
+                "duration": "eighth",
+                "dynamic": "mf",
+                "notes": [
+                  {
+                    "string": 4,
+                    "fret": 12,
+                    "midi": 62,
+                    "marks": {
+                      "harmonic": {
+                        "type": "natural",
+                        "fret": 12
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "duration": "eighth",
+                "dynamic": "mf",
+                "notes": [
+                  {
+                    "string": 4,
+                    "fret": 15,
+                    "midi": 65,
+                    "marks": {
+                      "harmonic": {
+                        "type": "artificial",
+                        "fret": 12
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "duration": "16th",
+                "dynamic": "mf",
+                "notes": [
+                  {
+                    "string": 4,
+                    "fret": 6,
+                    "midi": 56,
+                    "marks": {
+                      "hopo": "start"
+                    }
+                  }
+                ]
+              },
+              {
+                "duration": "16th",
+                "dynamic": "mf",
+                "notes": [
+                  {
+                    "string": 4,
+                    "fret": 9,
+                    "midi": 59,
+                    "marks": {
+                      "hopo": "stop"
+                    }
+                  }
+                ]
+              },
+              {
+                "duration": "16th",
+                "dynamic": "mf",
+                "notes": [
+                  {
+                    "string": 4,
+                    "fret": 19,
+                    "midi": 69,
+                    "marks": {
+                      "hopo": "start",
+                      "tap": true
+                    }
+                  }
+                ]
+              },
+              {
+                "duration": "16th",
+                "dynamic": "mf",
+                "notes": [
+                  {
+                    "string": 4,
+                    "fret": 9,
+                    "midi": 59,
+                    "marks": {
+                      "hopo": "both"
+                    }
+                  }
+                ]
+              },
+              {
+                "duration": "16th",
+                "dynamic": "mf",
+                "notes": [
+                  {
+                    "string": 4,
+                    "fret": 6,
+                    "midi": 56,
+                    "marks": {
+                      "hopo": "stop"
+                    }
+                  }
+                ]
+              },
+              {
+                "duration": "16th",
+                "dynamic": "mf",
+                "notes": [
+                  {
+                    "string": 4,
+                    "fret": 17,
+                    "midi": 67,
+                    "marks": {
+                      "hopo": "start",
+                      "tap": true
+                    }
+                  }
+                ]
+              },
+              {
+                "duration": "16th",
+                "dynamic": "mf",
+                "notes": [
+                  {
+                    "string": 4,
+                    "fret": 6,
+                    "midi": 56,
+                    "marks": {
+                      "hopo": "stop"
+                    }
+                  }
+                ]
+              },
+              {
+                "duration": "16th",
+                "dynamic": "mf",
+                "notes": [
+                  {
+                    "string": 4,
+                    "fret": 18,
+                    "midi": 68,
+                    "marks": {
+                      "hopo": "start",
+                      "tap": true
+                    }
+                  }
+                ]
+              },
+              {
+                "duration": "16th",
+                "dynamic": "mf",
+                "notes": [
+                  {
+                    "string": 4,
+                    "fret": 9,
+                    "midi": 59,
+                    "marks": {
+                      "hopo": "both"
+                    }
+                  }
+                ]
+              },
+              {
+                "duration": "16th",
+                "dynamic": "mf",
+                "notes": [
+                  {
+                    "string": 4,
+                    "fret": 6,
+                    "midi": 56,
+                    "marks": {
+                      "hopo": "stop"
+                    }
+                  }
+                ]
+              }
+            ]
+          ]
+        },
+        {
+          "time": "4/4",
+          "key": "E",
+          "tripletFeel": "triplet16th",
+          "voices": [
+            [
+              {
+                "duration": "whole",
+                "dynamic": "mf",
+                "notes": []
+              }
+            ]
+          ]
+        },
+        {
+          "time": "4/4",
+          "key": "E",
+          "tripletFeel": "triplet16th",
+          "voices": [
+            [
+              {
+                "duration": "half",
+                "dynamic": "mf",
+                "arpeggio": "down",
+                "arpDur": 226,
+                "notes": [
+                  {
+                    "string": 1,
+                    "fret": 7,
+                    "midi": 71
+                  },
+                  {
+                    "string": 2,
+                    "fret": 8,
+                    "midi": 67
+                  },
+                  {
+                    "string": 3,
+                    "fret": 7,
+                    "midi": 62
+                  },
+                  {
+                    "string": 4,
+                    "fret": 9,
+                    "midi": 59
+                  },
+                  {
+                    "string": 5,
+                    "fret": 7,
+                    "midi": 52
+                  },
+                  {
+                    "string": 6,
+                    "fret": 7,
+                    "midi": 47
+                  }
+                ]
+              },
+              {
+                "duration": "half",
+                "dynamic": "mf",
+                "brush": "up",
+                "brushDur": 30,
+                "notes": [
+                  {
+                    "string": 1,
+                    "fret": 10,
+                    "midi": 74,
+                    "marks": {
+                      "staccato": true
+                    }
+                  },
+                  {
+                    "string": 2,
+                    "fret": 12,
+                    "midi": 71
+                  },
+                  {
+                    "string": 3,
+                    "fret": 11,
+                    "midi": 66
+                  },
+                  {
+                    "string": 4,
+                    "fret": 12,
+                    "midi": 62
+                  },
+                  {
+                    "string": 5,
+                    "fret": 10,
+                    "midi": 55
+                  },
+                  {
+                    "string": 6,
+                    "fret": 10,
+                    "midi": 50
+                  }
+                ]
+              }
+            ]
+          ]
+        },
+        {
+          "time": "4/4",
+          "key": "E",
+          "tripletFeel": "triplet16th",
+          "simile": "simple",
+          "voices": []
+        },
+        {
+          "time": "4/4",
+          "key": "E",
+          "tripletFeel": "triplet16th",
+          "voices": []
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,145 @@
+{
+  "format": "guitar-pro-ir/1",
+  "title": "Hand Test",
+  "artist": "MVP",
+  "tempo": 96,
+  "tracks": [
+    {
+      "name": "Acoustic Guitar",
+      "program": 25,
+      "tuning": [
+        38,
+        45,
+        50,
+        55,
+        59,
+        64
+      ],
+      "capo": 0,
+      "fretCount": 22,
+      "bars": [
+        {
+          "time": "4/4",
+          "key": "D",
+          "voices": [
+            [
+              {
+                "duration": "quarter",
+                "dynamic": "mf",
+                "notes": [
+                  {
+                    "string": 6,
+                    "fret": 0,
+                    "marks": {
+                      "letRing": true
+                    }
+                  },
+                  {
+                    "string": 5,
+                    "fret": 2,
+                    "marks": {
+                      "letRing": true
+                    }
+                  },
+                  {
+                    "string": 4,
+                    "fret": 2,
+                    "marks": {
+                      "letRing": true
+                    }
+                  }
+                ]
+              },
+              {
+                "duration": "quarter",
+                "notes": []
+              },
+              {
+                "duration": "quarter",
+                "dots": 1,
+                "dynamic": "f",
+                "notes": [
+                  {
+                    "string": 5,
+                    "fret": 5,
+                    "marks": {
+                      "bend": {
+                        "origin": 0,
+                        "originOffset": 0,
+                        "middle": 50,
+                        "middleOffset1": 12,
+                        "middleOffset2": 12,
+                        "destination": 100,
+                        "destinationOffset": 25
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "duration": "eighth",
+                "notes": [
+                  {
+                    "string": 1,
+                    "fret": 0,
+                    "marks": {
+                      "tie": "start"
+                    }
+                  }
+                ]
+              }
+            ]
+          ]
+        },
+        {
+          "time": "4/4",
+          "key": "D",
+          "voices": [
+            [
+              {
+                "duration": "eighth",
+                "notes": [
+                  {
+                    "string": 1,
+                    "fret": 0,
+                    "marks": {
+                      "tie": "stop"
+                    }
+                  }
+                ]
+              },
+              {
+                "duration": "half",
+                "notes": [
+                  {
+                    "string": 3,
+                    "fret": 9,
+                    "marks": {
+                      "harmonic": {
+                        "type": "natural"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "duration": "quarter",
+                "notes": []
+              },
+              {
+                "duration": "eighth",
+                "notes": []
+              }
+            ]
+          ]
+        },
+        {
+          "time": "4/4",
+          "key": "D",
+          "simile": "simple",
+          "voices": []
+        }
+      ]
+    }
+  ]
+}

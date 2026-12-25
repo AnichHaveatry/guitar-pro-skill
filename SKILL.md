@@ -1,0 +1,153 @@
+---
+name: guitar-pro
+description: Read, generate, edit, verify and preview Guitar Pro 7/8 (.gp) scores and guitar tablature — techniques include bends, slides, hammer-on/pull-off, tapping, natural/artificial harmonics, palm mute, let ring, vibrato, grace notes, dead notes, ties, arpeggio, brush/strum, tuplets. Converts MusicXML / alphaTex / legacy GP into .gp and checks correctness. Use whenever the user asks to create, inspect, edit, transcribe, arrange for guitar, or validate a Guitar Pro / .gp / GP7 / GP8 file, or mentions 吉他谱、六线谱、Guitar Pro、TAB 谱、扒谱、改编成吉他谱.
+---
+
+# guitar-pro
+
+Deterministic toolkit for Guitar Pro 7/8 `.gp` files. All editing goes through a JSON intermediate
+representation (IR); `.gp` binaries are never edited by hand. Requires Node 18+ (dependencies are
+already installed next to these scripts; if `node_modules` is missing run `npm install` in the skill
+root once).
+
+Scripts live in `scripts/` (resolve relative to this SKILL.md):
+
+| Script | Purpose |
+| --- | --- |
+| `scripts/gp_read.mjs <file> [--json] [--bar N]` | Parse `.gp` / `.gpif` / `.gp3–.gp5` / `.gpx` / MusicXML → readable summary or IR JSON |
+| `scripts/gp_compile.mjs <input> -o <out.gp> [--dump-tex] [--quiet]` | Compile IR JSON / alphaTex / MusicXML / GP → `.gp`, then auto-verify |
+| `scripts/gp_verify.mjs <file.gp> [--expect ir.json] [--render out.svg] [--width N]` | Structural invariants, IR event diff, headless SVG preview |
+| `scripts/gp_lib.mjs` | Shared library (import from custom scripts when needed) |
+
+Always run `gp_compile` or `gp_verify` and read its `PASS` / `ERROR` output before telling the user a
+file is done. `PASS` means the re-parsed `.gp` matches the intended IR event-by-event.
+
+## Workflow A — inspect an existing `.gp`
+
+1. `node scripts/gp_read.mjs song.gp` → human-readable bars with string/fret, pitch and technique tags.
+2. `node scripts/gp_read.mjs song.gp --json > song.ir.json` when the score must be edited.
+3. `node scripts/gp_verify.mjs song.gp --render song.svg` to check the file and get a visual preview.
+
+## Workflow B — generate a new score from scratch
+
+1. Write an IR JSON file (schema summary below; full reference in `references/ir-schema.md`;
+   a real example generated from a GP8 file is in `examples/example.ir.json`).
+2. Count the rhythm first: every bar's first voice must fill the bar capacity exactly
+   (`whole` 3840, `half` 1920, `quarter` 960, `eighth` 480, `16th` 240, `32nd` 120, `64th` 60 ticks in
+   4/4; dots ×1.5 / ×1.75; tuplet `[num, den]` × den/num; grace beats consume 0). `gp_compile`
+   validates this before writing.
+3. `node scripts/gp_compile.mjs song.ir.json -o song.gp` (add `--dump-tex` to inspect the generated
+   alphaTex). Fix every `ERROR` in the IR and rerun.
+4. `node scripts/gp_verify.mjs song.gp --expect song.ir.json --render song.svg --width 1100`.
+5. Report the output path, event count, warnings, and the SVG preview path to the user.
+
+## Workflow C — edit an existing `.gp`
+
+1. `gp_read --json` → IR JSON.
+2. Edit only the bars/beats/notes that should change; keep the remaining objects intact and keep bar
+   capacities intact (when adding notes, re-balance durations in that voice).
+3. `node scripts/gp_compile.mjs edited.ir.json -o edited.gp` — the built-in verifier compares the
+   compiled file against the edited IR.
+4. `gp_verify edited.gp --expect edited.ir.json --render edited.svg`.
+
+Limit: recompiling writes a clean MIDI-engine file. RSE sound presets/effect chains, backing audio
+and GP8-only view state from the original are not carried over (only relevant when they exist).
+State this to the user if the source file used RSE/audio.
+
+## Workflow D — convert another notation
+
+- MusicXML (`.musicxml` / `.mxl`) and alphaTex (`.atex`): `gp_compile <file> -o out.gp`. alphaTab
+  assigns string/fret for every note; instrumentation stays whatever the source says (set program /
+  track name afterwards via IR if the target must be a guitar).
+- MIDI: not imported directly. Convert MIDI → MusicXML first (music21 or MuseScore), then compile.
+- Images / PDF: not automated in this MVP. Read the source visually, transcribe into IR (or alphaTex)
+  with the user, then compile and compare the rendered SVG against the source.
+- Legacy GP3–GP6: `gp_read` loads them through alphaTab into IR (best effort; some effects may be
+  approximated), then compile as in Workflow C.
+
+## Workflow E — arrange a score for guitar (make it playable)
+
+Apply these rules when rewriting IR (details in `references/arranging-rules.md`):
+
+- Melody on strings 1–3 (frets 0–15 preferred), bass roots on strings 5–6, inner harmony on 3–4.
+- At most 6 sounding notes per beat (one per string); keep chord fret span ≤ 4–5 frets unless open
+  strings are involved; prefer standard open-position shapes.
+- Shift whole phrases by octaves rather than scattering single notes; prefer open strings and
+  repeated-position fingerings; avoid consecutive position jumps larger than ~5 frets at speed.
+- Reduce dense piano/organ textures to melody + bass + 2–4 chord tones; drop doubled octaves.
+- Use the technique vocabulary the file supports: hammer-on/pull-off for same-string legato runs
+  (`hopo`), slides (`slideOut`), bends (`bend`), palm mute (`palmMute`), let ring (`letRing`),
+  arpeggio / brush on chords (`arpeggio`, `brush`), harmonics (`harmonic`).
+- Always re-run `gp_compile` (which checks midi/string/fret consistency and bar durations) and inspect
+  the rendered SVG or playable preview.
+
+## IR in one screen
+
+```json
+{
+  "format": "guitar-pro-ir/1",
+  "title": "", "artist": "", "album": "", "tempo": 120,
+  "tracks": [{
+    "name": "Overdriven Guitar", "program": 29, "tuning": [40, 45, 50, 55, 59, 64],
+    "capo": 0, "fretCount": 24,
+    "bars": [
+      { "time": "4/4", "key": "E", "tripletFeel": "triplet16th", "voices": [[
+        { "duration": "eighth", "dynamic": "mf", "notes": [
+          { "string": 1, "fret": 1, "marks": { "letRing": true, "ghost": true } }
+        ]},
+        { "duration": "eighth", "tuplet": [3, 2], "notes": [
+          { "string": 3, "fret": 4, "marks": { "palmMute": true, "staccato": true, "slideOut": "shift" } }
+        ]}
+      ]]},
+      { "time": "4/4", "key": "E", "simile": "simple", "voices": [] }
+    ]
+  }]
+}
+```
+
+- `string`: 1 = highest-pitched string (top tab line), `tuning`: MIDI numbers low → high
+  (standard guitar `[40,45,50,55,59,64]`, drop D `[38,45,50,55,59,64]`). `midi` is optional on input
+  (computed as `tuning[nStrings-string] + fret + capo`).
+- `program`: General MIDI program, 0-based (29 overdriven guitar, 30 distortion, 27 clean electric,
+  25 acoustic steel, 24 nylon, 32–39 bass).
+- Bar fields: `time` `"4/4"`, `key` `"E"` / `"C#m"` / `"Bb"`, optional `tripletFeel`
+  (`triplet8th` | `triplet16th` | `dotted8th` | `dotted16th` | `scottish8th` | `scottish16th`),
+  optional `simile` (`simple` — repeats the previous bar; its `voices` stays `[]`).
+- Beat fields: `duration` (`whole|half|quarter|eighth|16th|32nd|64th`), `dots` (0–2),
+  `tuplet` `[num, den]`, `dynamic` (`ppp…fff`, default `mf`), `grace` (`onBeat` | `beforeBeat`),
+  `arpeggio` (`down` | `up`) + `arpDur`, `brush` (`up` | `down`) + `brushDur` (GP ticks, e.g. 226 /
+  30), `notes: []` for a rest, multiple notes for a chord. A beat with a single note is one note; a
+  chord beat with six notes is just six entries in `notes`.
+- Note marks (`marks`, all optional): `letRing`, `palmMute`, `dead`, `ghost` (anti-accent),
+  `tap` (writes `{tt}` on the beat), `accent` (`normal` | `heavy` | `tenuto`), `staccato`,
+  `vibrato` (`slight` | `wide`), `tie` / `hopo` (`start` | `stop` | `both`; `both` continues a chain),
+  `slideIn` (`below` | `above`), `slideOut` (`shift` | `legato` | `up` | `down` | `pickDown` |
+  `pickUp`), `harmonic` (`{type: natural|artificial|pinch|tap|semi|feedback, fret?}`), `bend`
+  (`{origin, originOffset, middle, middleOffset1, middleOffset2, destination, destinationOffset}`,
+  values 0–100 where 100 = whole tone, offsets 0–100 % of the beat duration; `middle` defaults to
+  destination).
+- A tied note (`tie: "stop"` or `"both"`) must sit on the same string/fret as the note it continues;
+  the encoder writes `-` as fret. `hopo: "stop"` is inferred from the previous note's `start`/`both`.
+
+## What the compiler patches automatically
+
+alphaTab 1.9.0's GP7 exporter is used for the heavy lifting, then `Content/score.gpif` is repaired:
+
+- artificial harmonics: GP stores the fretted pitch, alphaTab writes the sounding +octave pitch →
+  rewritten to `tuning + fret + capo` with matching ConcertPitch/TransposedPitch and a `Harmonic`
+  enable property;
+- arpeggio / brush `XProperty` ids aligned with Guitar Pro's own ids (687931393/4, 687935489/90);
+- empty and simile bars stripped to `<Voices>-1 -1 -1 -1</Voices>` (GP's representation);
+- `MIDI/Program`, `FretCount` and the `Tuning/Instrument` tag aligned with the IR.
+
+Accepted, harmless quantisations (reported as warnings): bend middle offsets round to 1/60-step
+(e.g. 12 → 12.5), grace-beat duration is normalised (e.g. 32nd → eighth). Do not try to "fix" these.
+
+## Known limits (MVP)
+
+- Compile supports 1 track and 1 voice per bar; `gp_read` reads up to 4 voices and multiple tracks.
+- No RSE soundbank, effects, backing audio, lyrics, chord diagrams, repeats/endings, or GP8-specific
+  view state. Reading existing files preserves none of that in the recompiled output.
+- No OMR (image/PDF) or MIDI import yet; alphaTab reads MusicXML, alphaTex, Capella, TablEdit,
+  GP3–GP8. TablEdit/Capella are untested here.
+- References: `references/ir-schema.md`, `references/techniques.md`, `references/arranging-rules.md`.
