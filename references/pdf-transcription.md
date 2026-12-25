@@ -77,3 +77,67 @@ Parsing rules that caught mistakes:
 3. Report: output paths, bar/event/note counts, warnings (and why harmless), preview paths,
    transcription decisions (short bars completed, octave shifts), and anything not verified
    locally (e.g. playback in Guitar Pro — ask the user to confirm).
+
+## Vector-PDF glyph geometry (fontless PDFs)
+
+Some score PDFs contain **no fonts at all**: every notehead, text character and symbol is a
+filled/stroked path. Verified on a 2-page guitar + 5-page piano pair rendered by a PDFKit/VexFlow
+style exporter. Geometry (staff space `S` = staff height / 4; here S = 25 units) is then the only
+signal. Useful detectors (op = PDF path operator: `f` filled, `S`/`s`/`B` stroke, `B*` curve):
+
+- **Staves / systems**: 5 long horizontal strokes (> 300 wide, h < 5); group by gaps ≈ S; keep
+  groups of exactly 5 lines. Pair treble + bass into a grand staff via the brace (op `f`,
+  x0 < 210, w 25–45, h > 250) or by the vertical gap between staves.
+- **Bar boundaries**: a bottom-staff barline is a vertical stroke h ≈ 95–112 sitting on the lower
+  staff (`y0 ≈ staff.top`, `y1 ≈ staff.bot`) that has a partner tall stroke (h 250–340) at the
+  same x. System x0/x1 bound the first/last bar.
+- **Pitch from staff position**: `pos = (cy − staff.top) / S`; diatonic index
+  `dia = base − round(2·pos)` (octave `dia // 7`, letter `"CDEFGAB"[dia % 7]`), `base = 38` for a
+  treble clef (top line F5) and `26` for a bass clef (top line A3). Apply the key signature
+  (in key order) unless an explicit accidental sits left of the head. **Clef changes change
+  `base`** — detect clef glyphs (below), assign each note the clef in force at its x.
+
+| element | signature (op, size, curve/line counts) |
+| --- | --- |
+| filled notehead | `f`, nc=8, nl=0, w 1.15–2.1·S, h 0.98–1.22·S |
+| hollow notehead | same + inner ellipse 15–30 × 15–24, nc ≥ 6, centred on the head |
+| whole note | hollow head whose outer w ≥ 1.7·S |
+| stem | vertical stroke w < 5, 45 ≤ h ≤ 270 (`S/s/B/b`); exclude x on a barline; ledger-line chords give long stems (up to ~260) |
+| beam | `f`, nl ≥ 3, nc = 0, w > 1.7·S, h < 2.2·S (beam count at stem x via interpolated y) |
+| flag | `f`, w 20–34, h 60–80, nc 8–15, nl 2–6; attaches to a stem when \|flag.x0 − stem.x0\| < 10 and y-ranges overlap (± 30) |
+| quarter rest | `f`, 24–31 × 66–80, nc 25–35, nl 2–6 |
+| eighth rest | `f`, 21–29 × 43–52, nc 14–19, nl = 2 |
+| half / whole rest block | 1.0–1.5·S × 0.38–0.68·S, nl ≥ 3 (its y vs the staff tells which) |
+| augmentation dot | round, 9.5–14 square. Assign to the nearest chord member to its RIGHT (4 < dx < 75, \|dy\| < 20, nearest member; a member accepts a 2nd dot only at the same y and x-adjacent (+13) → double dot) |
+| staccato dot | same round glyph but ABOVE/BELOW a head (\|dx to head centre\| < 16, gap 0–32). Never the same as an augmentation dot |
+| accidental | 0.7–1.15·S × 2.2–2.85·S; nl ≥ 8 → sharp, nl ≤ 5 → flat, else natural. Key-signature flats are the same flat glyph repeated at the system start: ignore accidentals with x0 < staff.x0 + 250 |
+| dynamic letters | `p`: 42–47 × 38–42 nc 33 nl 3; `m`: 41–45 × 25–29 nc 42 nl 9; `f`: 48–54 × 58–64 nc 38 nl 6. Group letters on the same y with gap −30…22 into a word (`mp`, `mf`, `fp`) |
+| accent `>` | `f`, 36–50 × 20–30, nc 8, nl ≥ 4. Assign to the **nearest notehead in 2D** (treble chords below the staff get their accent under the chord, i.e. above the bass staff) |
+| fermata | `f`, 60–72 × 34–42, 14 ≤ nc ≤ 20 |
+| `8` of an 8va line | 26–30 × 37–41, nc 15; the line = thin horizontal segments from the digit rightwards (gaps ≤ 45); range = digit.x1 … last segment end |
+| hairpin | two slanted strokes (op `S`), 90–1100 long, 2 ≤ h ≤ 45, identical x0/x1; separation at the left vs right end gives crescendo / decrescendo |
+| `Ped.` word + line | word `f`, 60–85 × 38–52, nc ≥ 40; the line = horizontal stroke right after it (w 40–900; may be op `B` or `S`) ending in a vertical tick (h 12–45). A line can exist without the word, a word without room for a line |
+| tempo `=` | two stacked line-only atoms 30–36 × 5–8, 8–22 apart; digits w 24–30, h 38–45 to the right; note glyph (w ≈ 26, h ≈ 64) to the left; a small dot after the note glyph → dotted (♩.) |
+| bass / treble clef | bass: 34–62 × 55–85, nc 20–34; an inline treble-clef change: 44–56 × 100–150, nc ≥ 35 (system-start treble clefs are multi-atom, not matched by this rule) |
+
+Rules of thumb that prevented wrong data:
+
+- A clef glyph centred within ~90 px left of a barline is a **courtesy clef for the next bar**;
+  a clef at x < system.x0 + 140 applies from the system start; otherwise from its own x.
+- Chord tones a **second** apart are printed displaced horizontally by about one head width
+  (> 36 px). Fixed x-threshold chord grouping splits them: post-merge events that share the
+  duration and tick slot (whole notes: the whole bar). Don't raise the global chord threshold —
+  dense 16th/32nd runs are closer than 60 px.
+- Whole-note chords in 12/8 are printed as **whole head + one dot** (= 5760 ticks = the bar),
+  in two displaced x-groups. Dotted-half pairs (2880 + 2880) also fill 12/8.
+- Stems/ledger-line chords can be longer than they look; a stem-length cap too small silently
+  drops the whole chord (the event then fails the "has a stem or is hollow" test).
+- Assert every bar's per-voice tick sum against the bar capacity; count `>= 1` leftover as a
+  bug. After the checks above were in place every bar closed with the printed rests — no
+  implicit-rest table needed.
+- Ties are `B*` arcs: same-pitch arcs = ties, other arcs = slurs; arcs at the system edges are
+  ties from/to the previous/next system.
+- **Accidentals in the bar**: an accidental normally persists to the barline for that pitch and
+  octave. The vector extractor only sees the printed glyphs; if a bar repeats an altered pitch
+  without re-printing the accidental, propagate the last accidental per (letter, octave) to the
+  end of the bar.
