@@ -3,6 +3,24 @@
 Practical checklist for rewriting IR (Workflow E). Apply with judgment: keep the musical intent
 (melody, bass line, harmony, rhythm) while making the part physically playable.
 
+## Ask first: instrument, tone and style
+
+Before writing a single note, ask the user (or state the assumption explicitly if they cannot be
+reached) which instrument / tone / playing style the arrangement is for. The technique vocabulary
+and the texture differ a lot:
+
+| Instrument (GM program) | Idiomatic techniques | Texture notes |
+| --- | --- | --- |
+| Acoustic steel (25) | fingerstyle let-ring arpeggios, rolled chords (`arpeggio`), brush strums (`brush`), natural harmonics, slides, light vibrato, sparse bends | open-string drones and 3–5 note chords; melody + bass + inner tone; `letRing` everywhere |
+| Nylon classical (24) | as acoustic, softer: gentler bends (half-tone max), natural harmonics, slurs | same as acoustic |
+| Electric clean (27) | expressive bends (half/full tone, with release on held notes), wide vibrato (sustain), slide-ins (`slideIn: "below"`), shift slides, legato hammer-on/pull-off runs, palm-muted bass notes (`palmMute`) instead of ringing bass, natural/artificial harmonics, rolled chords / brush ok | melody + bass + sparse inner voices; palm-muted low notes give groove; bends and vibrato carry expression |
+| Electric overdriven (29) / distortion (30) | power chords (root+5th), palm-mute chugs, pinch harmonics, bends + vibrato, double-stop slides, legato runs | avoid >4–5 simultaneous notes and open-string droning (gain muddies); `letRing` sparingly; palm mute most rhythm notes |
+| Bass (32–39) | single-note lines, slides, hammer-on/pull-off, dead notes | one note at a time; root-based |
+
+So: an arrangement with many `letRing` open-string arpeggios, rolled chords and natural harmonics is
+an *acoustic* arrangement; for an electric player rework the technique layer (bends/vibrato/slides/
+palm-muted bass/legato) and set `program`/track name accordingly (27 `Electric Guitar (clean)` etc.).
+
 ## Range and tuning
 
 - Standard tuning sounding range: E2 (open 6th string) to ~E6 (24th fret, 1st string). Notes below E2
@@ -45,9 +63,28 @@ Practical checklist for rewriting IR (Workflow E). Apply with judgment: keep the
 
 ## Mapping notes to string/fret (automatic check)
 
-For every note verify `midi == tuning[nStrings - string] + fret + capo` (add `capo`). Pick the
-string/fret that minimizes hand movement from the previous beat, preferring lower frets and open
-strings, then check the chord span and simultaneous-note count rules above.
+For every note verify `midi == tuning[nStrings - string] + fret + capo` (add `capo`).
+
+Fingering rules that keep a solo arrangement comfortable (verified in practice):
+
+- **Natural first-position layout for the melody**: pitches ≥ E4 on strings 1–2 (string 1 up to
+  ~fret 14, string 2 for high passages to avoid jumping), C4–D#4 on string 2, G3–B3 on string 3,
+  D3–F#3 on string 4. Do not let the DP put ordinary melody notes on string 3 in the middle of a
+  high passage (string-crossing bridges feel wrong).
+- **Bass / inner voices**: open strings first (a bass D3 belongs on the open 4th string, G3 on the
+  open 3rd string, A2/E2 on open 5th/6th — never move a bass note to fret 5–10 on string 5/6 just
+  to reduce a jump); then low frets; strings 4–6 for bass, 2–4 for inner voices.
+- **Position anchor = the highest fretted note of the beat** (not the average). An open-string-only
+  beat has *no* position (the hand is free; discount the next transition). Average/mean positions
+  reward creeping bass notes up the neck — a classic source of "weird" fingerings.
+- **Fretted span ≤ 4** for normal beats (allow 5 only for rolled/arpeggiated chords or a bass note
+  that has no other placement, e.g. G2 under C5). Penalise span 5 heavily so compact shapes such as
+  an octave barre (string 6 + string 1 at the same fret) win over a 5-fret stretch.
+- Prefer same-position shapes: chord frets within 1–3 of each other, open strings filling gaps.
+- When a single LH bass note in a triplet/arpeggio pattern would collide with a high melody note,
+  keep the original octave if that places it within ≤4 frets, else shift it to the bass register.
+- Bends/vibrato need fretted notes: never put them on open-string pitches (E2 A2 D3 G3 B3 E4) —
+  forcing those onto higher strings makes the whole bar jump up the neck.
 
 ## Review loop
 

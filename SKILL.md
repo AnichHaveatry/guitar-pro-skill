@@ -68,11 +68,24 @@ State this to the user if the source file used RSE/audio.
 
 ## Workflow E — arrange a score for guitar (make it playable)
 
-Apply these rules when rewriting IR (details in `references/arranging-rules.md`):
+**Step 0 — confirm the instrument and style with the user before arranging** (ask; don't guess):
+which guitar and tone (acoustic steel 25 / nylon classical 24 / electric clean 27 / electric
+overdriven 29 / distortion 30 / bass), pick or fingerstyle, tuning / capo, difficulty. Acoustic
+and electric arrangements use *different technique vocabularies* (e.g. acoustic: fingerstyle
+let-ring arpeggios, rolled chords, brush strums, natural harmonics; electric clean: expressive
+bends with release, wide vibrato, slide-ins, legato hammer-on/pull-off runs, palm-muted bass notes;
+overdriven/distortion: palm-mute chugs, power chords, pinch harmonics, fewer simultaneous notes).
+If the user is not available, state the instrument/tone you assume. The rules below and in
+`references/arranging-rules.md` (incl. the "Ask first" and solo-fingerstyle sections) apply:
 
-- Melody on strings 1–3 (frets 0–15 preferred), bass roots on strings 5–6, inner harmony on 3–4.
-- At most 6 sounding notes per beat (one per string); keep chord fret span ≤ 4–5 frets unless open
-  strings are involved; prefer standard open-position shapes.
+
+- Melody on strings 1–2 (strings 3–4 only for melody notes below C4), bass roots on strings 4–6
+  (open G3/D3/A2 etc. wherever they ring naturally), inner harmony on 2–4.
+- At most 6 sounding notes per beat (one per string); keep the fretted chord span ≤ 4 frets
+  (≤ 5 only when rolled/arpeggiated or unavoidable); prefer open-position shapes and open strings.
+- Think in left-hand positions: anchor on the highest fretted note of the beat (open-string-only
+  beats leave the hand free); keep consecutive beats in the same position where possible and do not
+  move bass notes up the neck just to shorten a position jump.
 - Shift whole phrases by octaves rather than scattering single notes; prefer open strings and
   repeated-position fingerings; avoid consecutive position jumps larger than ~5 frets at speed.
 - Reduce dense piano/organ textures to melody + bass + 2–4 chord tones; drop doubled octaves.
