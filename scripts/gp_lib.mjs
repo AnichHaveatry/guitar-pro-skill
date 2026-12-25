@@ -692,7 +692,137 @@ export function postProcessPianoGpif(gpifXml, tunings = PIANO_STAFF_TUNINGS) {
     notes++;
     return `<Note id="${id}"><Properties>${pre}<Property name="Octave"><Number>${Math.floor(v / 12)}</Number></Property><Property name="Tone"><Step>${v % 12}</Step></Property><Property name="Midi"><Number>${v}</Number></Property>${post}</Properties>`;
   });
+  // Key spelling: GP's own files write <TransposeAs>Flats|Sharps</TransposeAs> inside every MasterBar
+  // <Key>; alphaTab always writes <Sharps>Sharps</Sharps> regardless of the key signature. Use flats
+  // for negative (flat) keys so Guitar Pro spells the notes the way the source score does.
+  gpifXml = gpifXml.replace(/<Key>([\s\S]*?)<\/Key>/g, (m, inner) => {
+    const acc = /<AccidentalCount>\s*(-?\d+)\s*<\/AccidentalCount>/.exec(inner);
+    if (!acc) return m;
+    const mode = /<Mode>\s*([A-Za-z]+)\s*<\/Mode>/.exec(inner);
+    const spelling = Number(acc[1]) < 0 ? 'Flats' : 'Sharps';
+    return `<Key><AccidentalCount>${acc[1]}</AccidentalCount>${mode ? `<Mode>${mode[1]}</Mode>` : ''}<TransposeAs>${spelling}</TransposeAs></Key>`;
+  });
   return { gpifXml, tuned, notes };
+}
+
+// Guitar Pro's RSE (Realistic Sound Engine) piano blocks, copied verbatim from a file that Guitar Pro
+// 8.1.3 saved after touching an alphaTab-generated piano score. alphaTab's exporter writes only
+// <Path>Midi/0</Path> + MIDI sound and no MasterTrack RSE; Guitar Pro 8 opens such a file but the
+// piano track makes NO sound (reported from a real GP8 session). Patching these pieces in makes the
+// track use GP's factory acoustic piano soundbank (Orchestra/Keyboard/Acoustic Piano / German-APiano).
+// Layout in a GP-saved file: Track = ...RSE, ForcedSound, Sounds, MidiConnection, ..., Staves,
+// Automations ; MasterTrack = Tracks, Automations, RSE.
+export const PIANO_RSE_PATCH = {
+  trackRse: `<RSE>
+<ChannelStrip version="E56">
+<Parameters>0.5 0.5 0.5 0.5 0.5 0.5 0.5 0.5 0.5 1 0.5 0.5 0.9375 0.5 0.5 0.5</Parameters>
+<Automations>
+<Automation>
+<Type>DSPParam_11</Type>
+<Linear>false</Linear>
+<Bar>0</Bar>
+<Position>0</Position>
+<Visible>true</Visible>
+<Value>0.5</Value>
+</Automation>
+<Automation>
+<Type>DSPParam_12</Type>
+<Linear>false</Linear>
+<Bar>0</Bar>
+<Position>0</Position>
+<Visible>true</Visible>
+<Value>0.9375</Value>
+</Automation>
+</Automations>
+</ChannelStrip>
+</RSE>`,
+  trackSounds: `<Sounds>
+<Sound>
+<Name><![CDATA[Track_0_Initial]]></Name>
+<Label><![CDATA[Track_0_Initial]]></Label>
+<Path>Orchestra/Keyboard/Acoustic Piano</Path>
+<Role>Factory</Role>
+<MIDI>
+<LSB>0</LSB>
+<MSB>0</MSB>
+<Program>0</Program>
+</MIDI>
+<RSE>
+<SoundbankPatch>German-APiano</SoundbankPatch>
+<ElementsSettings>
+</ElementsSettings>
+<Pickups>
+<OverloudPosition>0</OverloudPosition>
+<Volumes>1 1</Volumes>
+<Tones>1 1</Tones>
+</Pickups>
+<EffectChain>
+<Effect id="M08_GraphicEQ10Band">
+<Parameters>1 0 0.5 0.272727 0.363636 0.484848 0.484848 0.484848 0.484848 0.484848 0.484848 0.484848 0.484848</Parameters>
+</Effect>
+<Effect id="M04_StudioReverbRoomAmbience">
+<Parameters>1 0.30475 0.4 0.5 0.2</Parameters>
+</Effect>
+</EffectChain>
+</RSE>
+</Sound>
+</Sounds>`,
+  masterRse: `<RSE>
+<Master>
+<Effect id="M06_DynamicAnalogDynamic">
+<ByPass />
+<Parameters>0 0 0.8 0 0.4 0.6 0.5 0.5</Parameters>
+</Effect>
+<Effect id="M03_StudioReverbRoomStudioA">
+<ByPass />
+<Parameters>0 0 0 0 0</Parameters>
+</Effect>
+<Effect id="M08_GraphicEQ10Band">
+<ByPass />
+<Parameters>0 0 0.5 0.5 0.5 0.5 0.5 0.5 0.5 0.5 0.5 0.5 0.5</Parameters>
+</Effect>
+<Effect id="I01_VolumeAndPan">
+<Parameters>0.76 0.5</Parameters>
+<Automations>
+<Automation>
+<Type>DSPParam_00</Type>
+<Linear>false</Linear>
+<Bar>0</Bar>
+<Position>0</Position>
+<Visible>true</Visible>
+<Value>0.76</Value>
+</Automation>
+<Automation>
+<Type>DSPParam_01</Type>
+<Linear>false</Linear>
+<Bar>0</Bar>
+<Position>0</Position>
+<Visible>true</Visible>
+<Value>0.5</Value>
+</Automation>
+</Automations>
+</Effect>
+</Master>
+</RSE>`,
+  soundValue: `Orchestra/Keyboard/Acoustic Piano;Track_0_Initial;Factory`,
+};
+
+export function applyGpRsePatch(gpifXml, patch = PIANO_RSE_PATCH) {
+  let xml = gpifXml;
+  // 1) drop the exporter's <Sounds> block (Sound Path Midi/<program>)
+  const before = xml;
+  xml = xml.replace(/<Sounds>(?:(?!<\/Sounds>).)*<\/Sounds>/, '');
+  if (xml === before) return { gpifXml, patched: false };
+  // 2) Track RSE: replace alphaTab's bare ChannelStrip with GP's RSE, keep ForcedSound, add Sounds
+  const reTrse = /<RSE><ChannelStrip version="E56"><Parameters>[^<]*<\/Parameters><\/ChannelStrip><\/RSE>(<ForcedSound>-?\d+<\/ForcedSound>)?/;
+  if (!reTrse.test(xml)) return { gpifXml, patched: false };
+  xml = xml.replace(reTrse, () => patch.trackRse + '<ForcedSound>-1</ForcedSound>' + patch.trackSounds);
+  // 3) Sound automation value -> RSE soundbank path
+  xml = xml.replace(/<!\[CDATA\[Midi\/\d+;Track_0_Initial;Factory\]\]>/g, () => '<![CDATA[' + patch.soundValue + ']]>');
+  // 4) MasterTrack RSE (mastering effects), only if not already present
+  const mt = xml.match(/<MasterTrack>[\s\S]*?<\/MasterTrack>/);
+  if (mt && !/<RSE>/.test(mt[0])) xml = xml.replace('</MasterTrack>', () => patch.masterRse + '</MasterTrack>');
+  return { gpifXml: xml, patched: true };
 }
 
 // GP represents empty / simile bars as <Voices>-1 -1 -1 -1</Voices> with no beats. alphaTab always writes a rest beat,

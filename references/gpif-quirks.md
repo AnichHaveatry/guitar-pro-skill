@@ -33,11 +33,25 @@ program 0, track name e.g. `Piano`. GP still stores every staff as if it had str
   `gp_read`, `gp_verify`, `validateIr`, `structuralCheck` accept such notes and skip the
   string/fret/tuning consistency checks for them. `gp_compile` (alphaTex path) is stringed-only —
   build piano scores with the alphaTab model + `postProcessPianoGpif`, not with `gp_compile`.
-- **Sound / engine**: alphaTab writes `AudioEngineState=MIDI` + `Sound Path="Midi/<program>"`.
-  Guitar Pro plays this (GM sound) fine; the RSE patch path GP's piano template uses
-  (`Orchestra/Keyboard/Acoustic Piano`) is not reproduced. Only the RSE soundbank/effects differ.
-- **MasterBar key**: GP native writes `<Key>…<TransposeAs>Sharps</TransposeAs></Key>`, alphaTab
-  writes `<Sharps>Sharps</Sharps>`; both are read by GP and this library.
+- **Sound / engine — alphaTab's output does NOT play in Guitar Pro 8.** alphaTab writes
+  `AudioEngineState=MIDI`, `<Sounds><Sound>…<Path>Midi/<program></Path>…</Sound></Sounds>` and a bare
+  `<RSE><ChannelStrip …/></RSE>`, with no `<Sounds>` inside the Track element before `<MidiConnection>`.
+  Guitar Pro opens such a file and shows the notation, but the piano track makes **no sound at all**
+  (reported from a real GP 8 session). A file that GP itself re-saved carries GP's RSE blocks:
+  - Track: `<RSE><ChannelStrip version="E56"><Parameters>…</Parameters><Automations>…DSPParam_11 / DSPParam_12…</Automations></ChannelStrip></RSE>`
+  - Track: `<Sounds><Sound><Name>Track_0_Initial</Name><Label>Track_0_Initial</Label><Path>Orchestra/Keyboard/Acoustic Piano</Path><Role>Factory</Role><MIDI>…<Program>0</Program></MIDI><RSE><SoundbankPatch>German-APiano</SoundbankPatch>…<EffectChain>…</EffectChain></RSE></Sound></Sounds>`
+  - Track `<Automations>`: `<Type>Sound</Type><Value><![CDATA[Orchestra/Keyboard/Acoustic Piano;Track_0_Initial;Factory]]></Value>`
+  - `<MasterTrack><RSE><Master>…</Master></RSE>` (mastering effects M06/I01/…)
+  GP-saved child order: `Track = Name…, Transpose, RSE, ForcedSound, Sounds, MidiConnection,
+  PlaybackState, AudioEngineState, Lyrics, Staves, Automations`; `MasterTrack = Tracks, Automations, RSE`.
+  Call `applyGpRsePatch(gpifXml)` (from `scripts/gp_lib.mjs`, right after `postProcessPianoGpif`) to
+  swap alphaTab's blocks for GP's factory-piano RSE (`PIANO_RSE_PATCH` holds the verbatim blocks
+  copied from a GP 8.1.3 save). Keeps `gp_verify` passing; GP playback itself still needs the user.
+- **MasterBar key spelling**: GP native writes
+  `<Key><AccidentalCount>N</AccidentalCount><Mode>Major</Mode><TransposeAs>Flats|Sharps</TransposeAs></Key>`
+  (`Flats` for negative signatures, `Sharps` for 0/positive). alphaTab always writes
+  `<Sharps>Sharps</Sharps>` whatever the key. `postProcessPianoGpif` now rewrites it to the GP form
+  (flats for negative keys) so Guitar Pro spells the notes with flats like the source score.
 - **What cannot be checked locally**: actual playback in Guitar Pro. `gp_verify` only proves the
   structure/notes are consistent. Have the user open and play-test a piano file in Guitar Pro
   before investing in a long transcription (see SKILL.md "Working method").
