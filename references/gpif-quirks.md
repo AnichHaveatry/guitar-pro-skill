@@ -69,6 +69,43 @@ program 0, track name e.g. `Piano`. GP still stores every staff as if it had str
   `note.string`/`note.fret` unset (`NaN`); `note.isPiano` is then true.
 - Stringed notes: `note.string` is reversed relative to IR/alphaTex (1 = highest in IR;
   alphaTab internal `string = nStrings - IR.string + 1`).
+- **GPIF `<String>` is 0-based from the LOWEST string** (0 = low E, 5 = high E); alphaTab's
+  `note.string` is 1-based from the lowest string (`getStringTuning = tuning[len - (string-1) - 1]`,
+  GPIF `String = note.string - 1`). The IR's `string` stays 1 = highest (see `ir-schema.md`).
+- **Equal voice count per staff**: `Voice._chain` links a bar's last beat to
+  `nextBar.voices[this.index]` — if a bar has fewer voices than the next bar, `score.finish()` /
+  rendering throws `Cannot read properties of undefined (reading 'beats')`. Give every bar of a
+  staff the same number of voices (pad with an empty rest voice, e.g. two voices everywhere).
+- **Tempo automations**: `M.Automation.buildTempoAutomation(isLinear, ratioPosition, value,
+  reference)` with `reference` 1..5 → `references = [_, .5, 1, 1.5, 2, 3]` (`1`=eighth,
+  `2`=quarter, `3`=dotted quarter, `4`=half, `5`=dotted half); `automation.value = value ×
+  references[reference]` (quarter bpm). The exporter **always** writes
+  `<Value>${automation.value|0} 2</Value>` — the reference note is lost; see
+  `notation-marks.md` (Tempo) for the GPIF text to patch for ♩. = 68.
+- **Display transposition / ottava**: `Track/<Transpose><Octave>o</Octave><Chromatic>c` maps to
+  `staff.displayTranspositionPitch = o*12 + c` on import (alphaTab's alphaTex import defaults
+  guitar programs 24–35 to −12, i.e. `<Octave>-1</Octave>`). Display formula (also in
+  `notation-marks.md`):
+  `displayed = realValue − shift(beat.ottava) − shift(bar.clefOttava) − displayTranspositionPitch`;
+  playback, `<Midi>` and `<ConcertPitch>` are `realValue` (sounding), `<TransposedPitch>` is the
+  displayed pitch. `Gp7Exporter._writeTransposedPitch` uses `note.displayValueWithoutBend`
+  (i.e. it reflects `beat.ottava` / `bar.clefOttava` / display transposition set in the model
+  **before** export). If the GPIF text is patched after export (clef ottava, transpose octave),
+  rewrite each note's `TransposedPitch` to match (e.g. ConcertPitch octave − 1).
+- After `Gp7Exporter` export the `<MasterBar>` has `<Fermatas>` after `<Bars>` and `<Bar>` has
+  `<Voices>` before `<Clef>`; GP's own files write `Key, Time, [Fermatas], Bars` and
+  `Clef, [Ottavia], Voices`. alphaTab's GPIF parser is name-based; GP's tolerance for the
+  alphaTab order was *(not exercised in GP)* — if a file is rejected, try reordering.
+- The GPIF reader ignores `<TransposeAs>` / `<Sharps>` inside `<Key>`; it reads only
+  `<AccidentalCount>` and `<Mode>`.
+- **`gp_read` / `gp_verify` only look at a track's first staff** (`irFromAlphaTab` uses
+  `tr.staves[0]`). For a 2-staff piano file the bass (lower) staff is NOT covered by the
+  round-trip event diff or the structural checks — verify the lower staff separately (e.g.
+  XML-level assertions on tick sums per bar, or a temporary single-staff build).
+- Beat/note `<Properties>` naming differences: GP re-saves add `TransposedPitchStemOrientation`
+  on beats, `PrimaryPickupVolume`/`PrimaryPickupTone` beat properties and
+  `String`/`Fret = -2147483648` on non-stringed notes; alphaTab emits empty `<Properties/>` and
+  `<XProperties/>`. Harmless both ways as far as observed.
 
 ## Technique encodings that round-trip exactly (alphaTab 1.9.0 ↔ GP 8)
 
