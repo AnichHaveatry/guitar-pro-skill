@@ -1,0 +1,98 @@
+# GPIF quirks and verified conventions
+
+Hard-won facts about Guitar Pro 7/8 `.gp` files, the alphaTab 1.9.0 exporter and this toolkit.
+Everything here was checked against real files (a Guitar Pro 8.1.2 native piano template and
+round-trip tests through `gp_compile` / `gp_verify`). Keep this list updated when a new quirk is
+confirmed — do not re-discover them by trial and error.
+
+## Non-stringed (piano / pitched) tracks
+
+A Guitar Pro piano track is a track with **two non-stringed staves** (clef `G2` treble + `F4` bass),
+program 0, track name e.g. `Piano`. GP still stores every staff as if it had strings:
+
+- **Staff tuning is mandatory in the GPIF.** GP's own piano template writes, per staff under
+  `Track/Staves/Staff/Properties`:
+  - treble staff: `Property name="Tuning"` → `<Pitches>40 45 50 55 59 64</Pitches>` (standard guitar,
+    low → high), `<Instrument>Guitar</Instrument>`, empty `<Label>`, `<LabelVisible>true</LabelVisible>`,
+    `<Flat/>`; `PartialCapoStringFlags` → `<Bitset>000000</Bitset>`
+  - bass staff: `<Pitches>23 28 33 38 43</Pitches>` (5-string bass, low → high),
+    `<Instrument>Bass</Instrument>`, `PartialCapoStringFlags` → `<Bitset>00000</Bitset>`
+  - plus `FretCount` → `<Number>24</Number>` and `<Name><![CDATA[Standard]]></Name>` inside Properties.
+  **Never delete the `Tuning` property.** Without it Guitar Pro falls back to an all-C tuning
+  (every string C) and pitch mapping / playback breaks even though the notation still looks right.
+- **Non-stringed notes carry no `String`/`Fret`.** Under `Note/Properties` GP writes
+  `ConcertPitch`, `TransposedPitch`, `Octave` (`<Number>`), `Tone` (`<Step>`) and `Midi` (`<Number>`).
+  Pitch is `octave * 12 + tone` (MIDI note number, C4 = 60). Sounding pitch = that value.
+- **alphaTab's raw `Gp7Exporter` output is not a valid piano GPIF.** It fabricates `Tuning` for
+  non-stringed staves (staff 0 → standard guitar, staff 1 → 5-string bass) but labels both
+  `Instrument` as `Bass`, leaves `PartialCapoStringFlags` empty, and (because `score.finish()`
+  assigns a fingering) writes bogus `String`/`Fret` pairs on the notes without `Octave`/`Tone`.
+  Fix the GPIF with `postProcessPianoGpif(gpifXml)` from `scripts/gp_lib.mjs` (rewrites the two
+  staff tunings to the GP-native form above, strips `String`/`Fret`, inserts `Octave`/`Tone`).
+- **IR representation**: a non-stringed note has only `midi` (no `string`/`fret`), e.g. `{"midi": 79}`.
+  `gp_read`, `gp_verify`, `validateIr`, `structuralCheck` accept such notes and skip the
+  string/fret/tuning consistency checks for them. `gp_compile` (alphaTex path) is stringed-only —
+  build piano scores with the alphaTab model + `postProcessPianoGpif`, not with `gp_compile`.
+- **Sound / engine**: alphaTab writes `AudioEngineState=MIDI` + `Sound Path="Midi/<program>"`.
+  Guitar Pro plays this (GM sound) fine; the RSE patch path GP's piano template uses
+  (`Orchestra/Keyboard/Acoustic Piano`) is not reproduced. Only the RSE soundbank/effects differ.
+- **MasterBar key**: GP native writes `<Key>…<TransposeAs>Sharps</TransposeAs></Key>`, alphaTab
+  writes `<Sharps>Sharps</Sharps>`; both are read by GP and this library.
+- **What cannot be checked locally**: actual playback in Guitar Pro. `gp_verify` only proves the
+  structure/notes are consistent. Have the user open and play-test a piano file in Guitar Pro
+  before investing in a long transcription (see SKILL.md "Working method").
+
+## alphaTab model / exporter notes
+
+- The model API (`new alphaTab.model.Score()` etc.) needs `score.finish(settings)` before
+  `new alphaTab.exporter.Gp7Exporter().export(score, settings)`.
+- `MasterBar.keySignature` has a setter that requires the master bar to be linked to a score
+  (add it with `score.addMasterBar(mb)` first, or set keys by patching the GPIF/text).
+- `score.tempo` is read-only in 1.9; add the initial tempo with
+  `mb.tempoAutomations.push(M.Automation.buildTempoAutomation(false, 0, 120, 2))`.
+- `score.stylesheet.hideDynamics = true` hides dynamic marks in the rendered SVG/TAB preview.
+- Non-stringed notes: set `note.octave = floor(midi/12)`, `note.tone = midi%12` and leave
+  `note.string`/`note.fret` unset (`NaN`); `note.isPiano` is then true.
+- Stringed notes: `note.string` is reversed relative to IR/alphaTex (1 = highest in IR;
+  alphaTab internal `string = nStrings - IR.string + 1`).
+
+## Technique encodings that round-trip exactly (alphaTab 1.9.0 ↔ GP 8)
+
+- **Bend shapes** (GP units: 25 = quarter tone, 50 = half tone, 100 = whole tone; offsets in %):
+  - full-tone bend: `{"origin":0,"originOffset":0,"middle":50,"middleOffset1":12,"middleOffset2":12,"destination":100,"destinationOffset":25}`
+  - half-tone bend: `{"origin":0,"originOffset":0,"middle":25,"middleOffset1":12,"middleOffset2":12,"destination":50,"destinationOffset":25}`
+  - full-tone bend + release: `{"origin":0,"originOffset":0,"middle":100,"middleOffset1":17,"middleOffset2":34,"destination":0,"destinationOffset":50}`
+  - half-tone bend + release: `{"origin":0,"originOffset":0,"middle":50,"middleOffset1":17,"middleOffset2":34,"destination":0,"destinationOffset":50}`
+  - Only the bend offsets quantise (middle offsets 12 → 12.5 %): harmless, reported as warnings.
+    Other shapes (e.g. `destinationOffset 40/60` combined with certain middle points, pre-bend
+    origins) are silently normalised — stick to the canonical shapes above.
+- **Hammer-on / pull-off** (`hopo`): mark the origin note `"start"`, middle notes of a chain
+  `"both"`, the final destination `"stop"`. (GPIF writes `HopoOrigin` on origins and
+  `HopoDestination` on destinations; alphaTab emits `{h}` only on `start`/`both`.)
+- **Tie**: origin `"start"`, middle `"both"`, last `"stop"`, same string+fret on every note.
+- **Slides**: put `slideOut: "shift"` on the origin; the next note on the same string is the
+  destination (plain note, no extra mark needed). `slideIn: "below"|"above"` goes on the
+  destination note. Only meaningful between two fretted notes (`fret ≥ 1`) on the same string.
+- **Natural harmonic**: note `{string, fret}` with `marks.harmonic = {type: "natural"}`; `Midi` is
+  the fretted pitch (`tuning + fret`). Fret 12 sounds the same pitch as the fretted note, fret 7
+  sounds an octave above it. `gp_read`/`gp_verify` round-trip it; alphaTex is `{nh}`.
+- **Arpeggio / brush**: beat-level `arpeggio: "up"|"down"` + `arpDur`, `brush: "up"|"down"` +
+  `brushDur` (GP ticks, e.g. 226 rolled chord, 60 brush). `postProcessGpif` fixes the XProperty ids.
+- **Let ring / accent / vibrato / staccato / palm mute / tenuto** all round-trip as documented in
+  `techniques.md`.
+
+## Preview rendering
+
+- `gp_verify --render out.svg` renders one (possibly partial) SVG via `renderSvg`.
+- For multi-page previews listen to `ScoreRenderer.partialRenderFinished` (each event carries the
+  SVG of one system), stack the partials into A4-proportioned pages and write one SVG per page
+  (see the `render_pages.mjs` pattern: insert `<style>text{font-family:Bravura;font-size:24px;stroke:none}</style>`
+  into each page, wrap it in a white `<rect>` background).
+- Rasterising the SVGs needs alphaTab's Bravura font, e.g.
+  `resvg --use-font-file <alphaTab>/dist/font/Bravura.otf --background white -w 1100 in.svg out.png`.
+
+## Limits of recompiled files
+
+Recompiling writes a clean MIDI-engine file: RSE sound presets / effect chains, backing audio,
+ScoreViews, Preferences, lyrics and chord diagrams from an existing source are not carried over.
+Say so if the source had them.

@@ -252,8 +252,14 @@ function beatFromGpif(bEl, { rhythms, notes, nStrings }) {
 
 function noteFromGpif(nEl, nStrings) {
   const P = propMap(nEl);
-  const stringIdx = pnum(P.String, 5);
-  const note = { string: nStrings - stringIdx, fret: pnum(P.Fret, 0), midi: pnum(P.Midi, 0) };
+  let note;
+  if (P.String) {
+    note = { string: nStrings - pnum(P.String, 5), fret: pnum(P.Fret, 0), midi: pnum(P.Midi, 0) };
+  } else {
+    // non-stringed (piano / pitched) note: GP stores Octave + Tone (MIDI note = octave*12 + tone) and no String/Fret
+    const midi = P.Octave && P.Tone ? pnum(P.Octave, 0) * 12 + pnum(P.Tone, 0) : pnum(P.Midi, 0);
+    note = { midi };
+  }
   const marks = {};
   const tags = new Set(els(nEl).map((c) => c.tagName));
   if (tags.has('LetRing')) marks.letRing = true;
@@ -652,6 +658,43 @@ export function postProcessGpif(gpifXml, ir = null) {
   }
   return new XMLSerializer().serializeToString(doc);
 }
+// ---------------------------------------------------------------- non-stringed (piano) tracks
+
+// Guitar Pro's own piano template keeps the track as a "stringed" staff model whose two staves carry the
+// default tunings of the instruments GP borrows for pitch layout: treble staff = standard 6-string guitar
+// tuning, bass staff = 5-string bass tuning. The notes themselves are non-stringed (Octave/Tone/Midi, no
+// String/Fret). alphaTab's Gp7Exporter writes those tunings but labels both staves "Bass" and assigns
+// String/Fret to the notes; this helper rewrites the GPIF to the native layout.
+// Without the Tuning property Guitar Pro falls back to an all-C tuning and pitch mapping / playback breaks.
+export const PIANO_STAFF_TUNINGS = [
+  { pitches: '40 45 50 55 59 64', instrument: 'Guitar', bits: '000000' },
+  { pitches: '23 28 33 38 43', instrument: 'Bass', bits: '00000' },
+];
+
+export function postProcessPianoGpif(gpifXml, tunings = PIANO_STAFF_TUNINGS) {
+  let idx = 0, tuned = 0;
+  gpifXml = gpifXml.replace(/<Staves>[\s\S]*?<\/Staves>/, (block) => block.replace(/<Staff>[\s\S]*?<\/Staff>/g, (staff) => {
+    const t = tunings[idx++] ?? tunings[tunings.length - 1];
+    const tuningXml = `<Property name="Tuning"><Pitches>${t.pitches}</Pitches><Flat/><Instrument>${t.instrument}</Instrument><Label><![CDATA[]]></Label><LabelVisible>true</LabelVisible></Property>`;
+    let out = staff;
+    if (/<Property name="Tuning">[\s\S]*?<\/Property>/.test(out)) out = out.replace(/<Property name="Tuning">[\s\S]*?<\/Property>/, tuningXml);
+    else out = out.replace(/(<Property name="TuningFlat"><Enable\/><\/Property>)/, `${tuningXml}$1`);
+    out = out.replace(/(<Property name="PartialCapoStringFlags"><Bitset>)[\s\S]*?(<\/Bitset><\/Property>)/, `$1${t.bits}$2`);
+    out = out.replace(/(<Property name="TuningFlat"><Enable\/><\/Property>)/, '$1<Name><![CDATA[Standard]]></Name>');
+    tuned++;
+    return out;
+  }));
+  gpifXml = gpifXml.replace(/<Property name="String"><String>-?\d+<\/String><\/Property>/g, '');
+  gpifXml = gpifXml.replace(/<Property name="Fret"><Fret>-?\d+<\/Fret><\/Property>/g, '');
+  let notes = 0;
+  gpifXml = gpifXml.replace(/<Note id="(\d+)"><Properties>([\s\S]*?)<Property name="Midi"><Number>(\d+)<\/Number><\/Property>([\s\S]*?)<\/Properties>/g, (m, id, pre, midi, post) => {
+    const v = Number(midi);
+    notes++;
+    return `<Note id="${id}"><Properties>${pre}<Property name="Octave"><Number>${Math.floor(v / 12)}</Number></Property><Property name="Tone"><Step>${v % 12}</Step></Property><Property name="Midi"><Number>${v}</Number></Property>${post}</Properties>`;
+  });
+  return { gpifXml, tuned, notes };
+}
+
 // GP represents empty / simile bars as <Voices>-1 -1 -1 -1</Voices> with no beats. alphaTab always writes a rest beat,
 // so drop those voices/beats/notes for bars whose IR has no beats.
 function stripEmptyBars(doc, root, irBars) {
@@ -781,6 +824,11 @@ export function validateIr(ir) {
           total += beatTicks(beat);
           for (const [ni, note] of (beat.notes ?? []).entries()) {
             const N = `${E} note ${ni + 1}`;
+            if (note.string == null && note.fret == null) {
+              // non-stringed (piano / pitched) note: only a MIDI pitch is required
+              if (!Number.isInteger(note.midi) || note.midi < 0 || note.midi > 127) errors.push(`${N}: non-stringed note needs an integer midi 0..127`);
+              continue;
+            }
             if (!Number.isInteger(note.string) || note.string < 1 || note.string > nStrings) errors.push(`${N}: string ${note.string} out of range 1..${nStrings}`);
             if (!Number.isInteger(note.fret) || note.fret < 0 || note.fret > (tr.fretCount ?? 24)) errors.push(`${N}: fret ${note.fret} out of range 0..${tr.fretCount ?? 24}`);
             if (note.midi != null && Array.isArray(tr.tuning) && note.string >= 1 && note.string <= nStrings) {
@@ -819,6 +867,11 @@ export function structuralCheck(actualIr) {
           if (!beat.grace) total += beatTicks(beat);
           for (const [ni, note] of (beat.notes ?? []).entries()) {
             const N = `${B} v${vi + 1} b${ei + 1} n${ni + 1}`;
+            if (note.string == null) {
+              // non-stringed (piano / pitched) note: pitch comes from Octave/Tone, not from string/fret/tuning
+              if (!Number.isInteger(note.midi) || note.midi < 0 || note.midi > 127) errors.push(`${N}: non-stringed note has invalid midi ${note.midi}`);
+              continue;
+            }
             if (!Array.isArray(tr.tuning)) continue;
             const exp = tr.tuning[nStrings - note.string] + note.fret + (tr.capo ?? 0);
             if (note.midi !== exp) errors.push(`${N}: Midi ${note.midi} != tuning+fret+capo ${exp} (string ${note.string}, fret ${note.fret})`);
@@ -849,7 +902,7 @@ export function eventsFromIr(ir, trackIndex = 0) {
           dynamic: (beat.dynamic ?? 'mf').toLowerCase(), grace: beat.grace ?? null,
           arpeggio: beat.arpeggio ?? null, arpDur: beat.arpDur ?? null,
           brush: beat.brush ?? null, brushDur: beat.brushDur ?? null,
-          notes: (beat.notes ?? []).slice().sort((a, b) => a.string - b.string || a.fret - b.fret).map((n) => normNote(n, tr, nStrings)),
+          notes: (beat.notes ?? []).slice().sort((a, b) => (a.string ?? 0) - (b.string ?? 0) || (a.fret ?? 0) - (b.fret ?? 0) || (a.midi ?? 0) - (b.midi ?? 0)).map((n) => normNote(n, tr, nStrings)),
         });
       }
     }
@@ -867,7 +920,8 @@ function normBend(b) {
 }
 function normNote(n, tr, nStrings) {
   const m = n.marks ?? {};
-  const out = { string: n.string, fret: n.fret, midi: n.midi ?? (Array.isArray(tr.tuning) ? tr.tuning[nStrings - n.string] + n.fret + (tr.capo ?? 0) : undefined) };
+  const out = { midi: n.midi ?? (n.string != null && Array.isArray(tr.tuning) ? tr.tuning[nStrings - n.string] + n.fret + (tr.capo ?? 0) : undefined) };
+  if (n.string != null) { out.string = n.string; out.fret = n.fret; }
   if (m.letRing) out.letRing = true;
   if (m.palmMute) out.palmMute = true;
   if (m.dead) out.dead = true;
@@ -913,7 +967,7 @@ export function diffIr(expectedIr, actualIr) {
 }
 
 function diffNote(E, e, a, errors, warnings) {
-  const N = `${E} (s${e.string} f${e.fret})`;
+  const N = e.string != null ? `${E} (s${e.string} f${e.fret})` : `${E} (midi ${e.midi})`;
   if (e.string !== a.string) errors.push(`${N}: string ${e.string} -> ${a.string}`);
   if (e.fret !== a.fret) errors.push(`${N}: fret ${e.fret} -> ${a.fret}`);
   if (e.midi !== a.midi) errors.push(`${N}: midi ${e.midi} -> ${a.midi}`);
@@ -998,7 +1052,8 @@ export function formatIrText(ir, opts = {}) {
             if (m.slideOut) t.push(`slideOut=${m.slideOut}`);
             if (m.harmonic) t.push(`harmonic=${m.harmonic.type}${m.harmonic.fret != null ? '@' + m.harmonic.fret : ''}`);
             if (m.bend) t.push(`bend(${m.bend.origin}@${m.bend.originOffset}→${m.bend.middle}@${m.bend.middleOffset1}/${m.bend.middleOffset2}→${m.bend.destination}@${m.bend.destinationOffset})`);
-            return `${n.string}弦${n.fret}品 ${midiToName(n.midi)}${t.length ? ' [' + t.join(' ') + ']' : ''}`;
+            const pos = n.string != null ? `${n.string}弦${n.fret}品 ` : '';
+            return `${pos}${midiToName(n.midi)}${t.length ? ' [' + t.join(' ') + ']' : ''}`;
           });
           lines.push(`    ${String(ei + 1).padStart(2)}. ${rt.padEnd(18)} ${bt.join(' ').padEnd(22)} ${ns.length ? ns.join(' + ') : '(rest)'}`);
         }

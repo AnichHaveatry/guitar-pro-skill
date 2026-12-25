@@ -1,6 +1,6 @@
 ---
 name: guitar-pro
-description: Read, generate, edit, verify and preview Guitar Pro 7/8 (.gp) scores and guitar tablature — techniques include bends, slides, hammer-on/pull-off, tapping, natural/artificial harmonics, palm mute, let ring, vibrato, grace notes, dead notes, ties, arpeggio, brush/strum, tuplets. Converts MusicXML / alphaTex / legacy GP into .gp and checks correctness. Use whenever the user asks to create, inspect, edit, transcribe, arrange for guitar, or validate a Guitar Pro / .gp / GP7 / GP8 file, or mentions 吉他谱、六线谱、Guitar Pro、TAB 谱、扒谱、改编成吉他谱.
+description: Read, generate, edit, verify and preview Guitar Pro 7/8 (.gp) scores — guitar tablature and non-stringed piano tracks — with techniques including bends, slides, hammer-on/pull-off, tapping, natural/artificial harmonics, palm mute, let ring, vibrato, grace notes, dead notes, ties, arpeggio, brush/strum, tuplets. Converts MusicXML / alphaTex / legacy GP into .gp and checks correctness. Use whenever the user asks to create, inspect, edit, transcribe, arrange for guitar, or validate a Guitar Pro / .gp / GP7 / GP8 file, or mentions 吉他谱、六线谱、Guitar Pro、TAB 谱、钢琴谱、扒谱、改编成吉他谱.
 ---
 
 # guitar-pro
@@ -17,7 +17,7 @@ Scripts live in `scripts/` (resolve relative to this SKILL.md):
 | `scripts/gp_read.mjs <file> [--json] [--bar N]` | Parse `.gp` / `.gpif` / `.gp3–.gp5` / `.gpx` / MusicXML → readable summary or IR JSON |
 | `scripts/gp_compile.mjs <input> -o <out.gp> [--dump-tex] [--quiet]` | Compile IR JSON / alphaTex / MusicXML / GP → `.gp`, then auto-verify |
 | `scripts/gp_verify.mjs <file.gp> [--expect ir.json] [--render out.svg] [--width N]` | Structural invariants, IR event diff, headless SVG preview |
-| `scripts/gp_lib.mjs` | Shared library (import from custom scripts when needed) |
+| `scripts/gp_lib.mjs` | Shared library (import from custom scripts when needed): IR/GPIF conversion, `postProcessGpif`, `postProcessPianoGpif` (non-stringed piano tracks), `makeSettings`, rendering |
 
 Always run `gp_compile` or `gp_verify` and read its `PASS` / `ERROR` output before telling the user a
 file is done. `PASS` means the re-parsed `.gp` matches the intended IR event-by-event.
@@ -60,8 +60,9 @@ State this to the user if the source file used RSE/audio.
   assigns string/fret for every note; instrumentation stays whatever the source says (set program /
   track name afterwards via IR if the target must be a guitar).
 - MIDI: not imported directly. Convert MIDI → MusicXML first (music21 or MuseScore), then compile.
-- Images / PDF: not automated in this MVP. Read the source visually, transcribe into IR (or alphaTex)
-  with the user, then compile and compare the rendered SVG against the source.
+- Images / PDF: not automated in this MVP. Read the source visually, transcribe into a structured
+  text first, then IR/alphaTex and compile; follow `references/pdf-transcription.md` (tick-total
+  assertions, independent cross-check, magnified bar crops).
 - Legacy GP3–GP6: `gp_read` loads them through alphaTab into IR (best effort; some effects may be
   approximated), then compile as in Workflow C.
 
@@ -80,6 +81,42 @@ Apply these rules when rewriting IR (details in `references/arranging-rules.md`)
   arpeggio / brush on chords (`arpeggio`, `brush`), harmonics (`harmonic`).
 - Always re-run `gp_compile` (which checks midi/string/fret consistency and bar durations) and inspect
   the rendered SVG or playable preview.
+
+## Workflow F — non-stringed (piano) tracks
+
+Guitar Pro stores piano tracks as two non-stringed staves that still carry the default guitar /
+bass tunings on their staff `Tuning` properties. See `references/gpif-quirks.md` for the exact GPIF
+layout and why the `Tuning` property must never be removed.
+
+1. Build the score with the alphaTab object model (one track, two staves: treble `Clef.G2`, bass
+   `Clef.F4`, `showStandardNotation = true`, `showTablature = false`; notes as
+   `note.octave = floor(midi/12)`, `note.tone = midi%12`), call `score.finish(settings)`, export
+   with `Gp7Exporter`, then run `postProcessPianoGpif(gpifXml)` from `scripts/gp_lib.mjs` on the
+   `Content/score.gpif` entry and repack the container (`examples/piano_gp_example.mjs` is a small
+   working demo).
+2. Verify with `gp_verify out.gp` (and `gp_read --json` → `--expect` for a round-trip check).
+   Non-stringed notes appear in the IR as `{"midi": …}`.
+3. **Play-test in Guitar Pro is the real acceptance test** and cannot be done locally: have the
+   user open and play the file early (ideally a tiny sample before a long transcription). A
+   piano file with the tuning property stripped shows all-C tuning in GP and will not play.
+
+## Working method (large jobs)
+
+- Scope first: pages / bars / staves / repeats / techniques, what the target file must be
+  (faithful copy, guitar arrangement, both), what cannot be verified locally. Tell the user the
+  plan and expected effort before transcribing hundreds of bars.
+- Verify the *pipeline* on a minimal probe before scaling up: one tiny file exercising every
+  unknown feature (bend shapes, hopo, slides, harmonics, non-stringed notes …) round-tripped
+  through `gp_compile` / `gp_verify` (and, for anything GP-specific, opened in Guitar Pro by the
+  user). Probe cheap, then batch-build. Never debug a 200-bar file one compile at a time.
+- Keep data in cheap editable form (structured text → JSON → generator script → GPIF/IR). Rebuild
+  from the script after every fix instead of hand-patching the `.gp`.
+- Make verification independent of the generator: assert tick totals per bar, cross-check against
+  any raw extraction, build an expected IR and let `gp_verify --expect` diff every event, render
+  pages and look at all of them.
+- Brush up on the verified-facts docs (`gpif-quirks.md`, `techniques.md`, `arranging-rules.md`,
+  `pdf-transcription.md`) before probing — the canonical bend shapes, tuning rules and rendering
+  recipe are already recorded there.
 
 ## IR in one screen
 
@@ -150,4 +187,7 @@ Accepted, harmless quantisations (reported as warnings): bend middle offsets rou
   view state. Reading existing files preserves none of that in the recompiled output.
 - No OMR (image/PDF) or MIDI import yet; alphaTab reads MusicXML, alphaTex, Capella, TablEdit,
   GP3–GP8. TablEdit/Capella are untested here.
-- References: `references/ir-schema.md`, `references/techniques.md`, `references/arranging-rules.md`.
+- Non-stringed (piano) tracks are built with the alphaTab model + `postProcessPianoGpif`, not with
+  `gp_compile` (which is stringed-only). Playback in Guitar Pro cannot be verified locally.
+- References: `references/ir-schema.md`, `references/techniques.md`, `references/arranging-rules.md`,
+  `references/gpif-quirks.md`, `references/pdf-transcription.md`.

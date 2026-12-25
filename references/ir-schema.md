@@ -18,7 +18,7 @@ Only the fields listed here are understood; unknown fields are ignored.
 | --- | --- | --- |
 | `name` | string | track name shown in Guitar Pro |
 | `program` | integer 0–127 | General MIDI program (0-based): 24 nylon, 25 steel acoustic, 27 clean electric, 29 overdriven, 30 distortion, 32–39 bass, 0 piano |
-| `tuning` | array of MIDI ints, low → high | standard guitar `[40,45,50,55,59,64]` = E2 A2 D3 G3 B3 E4; 7-string adds a low B (35) at the front; drop D lowers index 0 to 38 |
+| `tuning` | array of MIDI ints, low → high | standard guitar `[40,45,50,55,59,64]` = E2 A2 D3 G3 B3 E4; 7-string adds a low B (35) at the front; drop D lowers index 0 to 38. Non-stringed (piano) tracks read from GP keep the tuning GP stores on their staves (guitar on the treble staff, 5-string bass on the bass staff) — see `gpif-quirks.md` |
 | `capo` | integer | fret number of capo (0 = none); sounding MIDI = `tuning[nStrings - string] + fret + capo` |
 | `fretCount` | integer | frets on the instrument (default 24; 22 on many guitars) |
 | `bars` | array | one entry per bar, including empty / simile bars |
@@ -52,10 +52,14 @@ A bar whose `voices` is empty (and no `simile`) is written as an empty bar (four
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| `string` | integer 1..nStrings | 1 = highest-pitched string / top tab line |
-| `fret` | integer 0..fretCount | 0 = open string |
-| `midi` | integer, optional on input | sounding MIDI (C4 = 60). If omitted it is derived from `tuning[nStrings - string] + fret + capo`; if present it must match or validation fails |
+| `string` | integer 1..nStrings | 1 = highest-pitched string / top tab line. Omit (with `fret`) for a non-stringed / piano note |
+| `fret` | integer 0..fretCount | 0 = open string. Omit for a non-stringed note |
+| `midi` | integer | sounding MIDI (C4 = 60). Optional on input for stringed notes — if omitted it is derived from `tuning[nStrings - string] + fret + capo`; if present it must match or validation fails. **Required** for non-stringed notes |
 | `marks` | object, optional | see below |
+
+A non-stringed note is written as `{"midi": 79}` (no `string`/`fret`) — this is how `gp_read`
+reports notes of piano / pitched staves. `gp_read`, `gp_verify`, `validateIr` and
+`structuralCheck` accept them; `gp_compile` (alphaTex path) is stringed-only.
 
 ### `marks`
 
@@ -135,6 +139,8 @@ Bar 1 ticks: 960 + 960 + 1440 (dotted quarter) + 480 = 3840. Bar 2: 480 + 1920 +
 - Each bar voice's tick total equals the bar capacity derived from `time`.
 - `string` within `1..tuning.length`, `fret` within `0..fretCount`.
 - `midi` (when given) equals `tuning[nStrings - string] + fret + capo`.
+- Non-stringed notes (no `string`/`fret`): `midi` must be an integer 0–127; string/fret/tuning
+  checks are skipped for them.
 - After compiling, the file is re-parsed from its `score.gpif` and diffed against the IR event by
   event: duration, dots, tuplet, dynamic, grace, arpeggio/brush (+durations), note count, string,
   fret, midi and every mark (with tolerances only for bend-offset rounding and grace-beat duration).

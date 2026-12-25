@@ -2,7 +2,7 @@
 
 A Claude Code skill for Guitar Pro 7/8 (`.gp`) files: read, generate, edit, verify and preview guitar tabs.
 
-Supports bends, slides, hammer-on/pull-off, tapping, natural/artificial harmonics, palm mute, let ring, vibrato, grace notes, dead notes, ties, arpeggio, brush/strum and tuplets. Converts MusicXML / alphaTex / legacy GP into `.gp`.
+Supports bends, slides, hammer-on/pull-off, tapping, natural/artificial harmonics, palm mute, let ring, vibrato, grace notes, dead notes, ties, arpeggio, brush/strum and tuplets. Handles guitar tablature as well as non-stringed piano tracks (two-staff grand staff, GP-native staff tunings). Converts MusicXML / alphaTex / legacy GP into `.gp`.
 
 ## Install
 
@@ -34,6 +34,7 @@ node scripts\gp_verify.mjs out.gp --expect example.ir.json --render out.svg
 - `.gp` is a zip; the score lives in `Content/score.gpif`. The toolkit reads it into a JSON IR, and edits go through that IR — binaries are never edited by hand.
 - Compilation turns the IR into alphaTex, builds a score with [alphaTab](https://github.com/CoderLine/alphaTab) 1.9.0 and exports it with `Gp7Exporter`. Post-processing patches known exporter issues (artificial-harmonic octave, arpeggio/brush XProperty ids, empty/simile bars, MIDI program, fret count, tuning tag).
 - `gp_verify` re-parses the output, checks structural invariants, diffs every event against the expected IR and can render a headless SVG preview.
+- Non-stringed (piano) tracks are built with the alphaTab object model and finished with `postProcessPianoGpif` (see `examples/piano_gp_example.mjs`): the staff `Tuning` properties stay in the GPIF (guitar tuning on the treble staff, 5-string bass on the bass staff) while notes carry Octave/Tone/Midi instead of string/fret. Removing the tuning breaks playback in Guitar Pro.
 
 ## Limits
 
@@ -41,7 +42,7 @@ node scripts\gp_verify.mjs out.gp --expect example.ir.json --render out.svg
 - Recompiled files use clean MIDI sounds; RSE presets/effects and embedded audio are not carried over.
 - No image/PDF OMR or MIDI import yet.
 
-See `SKILL.md` for workflows and `references/` for the IR schema, technique mappings and guitar-arranging rules.
+See `SKILL.md` for workflows and `references/` for the IR schema, technique mappings, GPIF quirks (bends, piano tracks, rendering), PDF-score transcription notes and guitar-arranging rules.
 
 ## License
 

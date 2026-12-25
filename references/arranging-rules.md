@@ -57,3 +57,62 @@ strings, then check the chord span and simultaneous-note count rules above.
    numbers > 19, and accidental (out-of-scale) notes.
 4. Summarize for the user what was simplified or transposed (octave shifts, dropped inner voices,
    chord substitutions, added techniques) so the arrangement decisions are transparent.
+
+## Solo fingerstyle arrangement of a piano score (melody + accompaniment in one guitar part)
+
+Practical rules derived from arranging a pop piano score (melody RH, bass / dyads LH, 3/4):
+
+1. **Decide the melody register per section, not per note.** A high piano melody (e.g. C5–A5)
+   cannot be fretted at the same time as low LH dyads (fret span explodes). Shift the *whole
+   section's* melody down one octave so melody and accompaniment fit one hand position, and keep
+   the original octave where the melody already sits in the guitar's middle register (roughly
+   G3–B4). Apply the same shift to pickups that lead into a shifted section so the contour stays
+   natural; keep a short pickup at pitch only if the next section returns to that register. State
+   the octave shifts in the report.
+2. **Candidates and hard limits per beat** (a small Viterbi / DP over candidate fingerings works
+   well):
+   - one note per string; simultaneous notes sorted by pitch must use increasing string numbers
+     (higher pitch → lower string number);
+   - span of the *fretted* notes (fret ≥ 1) ≤ 5 frets (open strings need no finger and are exempt);
+     e.g. melody G5 (string 1 fret 15) + open A2 (string 5) is fine, + E3 (string 4 fret 2) is not;
+   - roles: melody strings 1–4 (string 4 only for melody notes below G3), bass strings 4–6
+     (a bass note may sit at fret 8–12 on string 6 to stay under a high melody), inner voices
+     strings 3–4;
+   - melody / bass may overwrite a ringing string (it just stops ringing); inner voices should
+     prefer strings that are not ringing another pitch — make overwriting a soft cost, not a hard
+     ban, otherwise open-position progressions dead-end.
+   - cost: prefer open strings and low frets, gently penalise position jumps between beats, and
+     anchor the position at the start of a bar (previous position carries across bars).
+3. **Inner voices for fingerstyle texture.** When the melody is sounding over a held LH note/dyad,
+   add one chord tone on beats 2 and 3 (strings 3–4, range roughly D3–E4): on beat 2 the third of
+   the chord, on beat 3 the fifth (dyad) or root octave (single bass). Skip it if no chord tone
+   fits the range, clashes by a semitone/major seventh with the melody, or duplicates an LH note.
+   Mark bass, inner and arpeggio tones `letRing`.
+4. **Triplet / arpeggio sections** (no LH dyads): transpose the whole RH pattern down one octave
+   into the comfortable triplet register, attach LH attacks to the melody triplet beat at the
+   same tick (snap a beat that falls off the triplet grid to the nearest triplet beat), keep LH
+   dyads at pitch but shift single LH notes below the melody into the bass register (−12), and
+   let everything ring. Use fixed voicings for special bars (rolled C chord at a phrase end,
+   cadence roll + brush, final arpeggiated chord with a natural harmonic on top).
+5. **Technique budget — restraint makes it sound better:**
+   - hammer-on / pull-off: only on short ornament figures (16th pairs like `X de Y ds`, 16th in a
+     triplet run when adjacent on the same string, 1–3 frets apart); never on ordinary
+     quarter/eighth melody steps;
+   - slides: a short explicit list of same-string descents/ascents (2–5 frets, both notes fretted,
+     destination has vibrato allowed), typically at phrase peaks/cadences;
+   - vibrato: on held melody notes — wide for half notes and longer, slight for quarter/dotted
+     values; never on open strings (force a fretted fingering, and drop the mark if no fretted
+     fingering is possible);
+   - bends: an explicit short list using the canonical shapes in `gpif-quirks.md` (full/half tone,
+     optional release on a half note); bending through the scale tension of the key (e.g. F#→G in
+     D major) sounds better than arbitrary bends;
+   - natural harmonics: on the top note of a triplet peak and on the final chord top (fret 12 on
+     string 1 for E5, fret 7 on string 1 for B5);
+   - arpeggio roll on phrase-ending chords, one brush strum at a cadence; accents on the rolled
+     chord's top note and the final note;
+   - dynamics per section (mp / mf / f / p) and `letRing` on all accompaniment.
+6. **Ties** across beat splits keep the same string/fret; the melody split into tied beats must
+   reproduce the piano's sustained melody (the fingering DP must match a tied note's fingering to
+   the note it continues).
+7. After compiling/rendering: read every preview page and check the TAB numbers against the
+   intended voicings, especially high-position passages (frets ≥ 10) and rolled chords.
