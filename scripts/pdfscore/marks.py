@@ -54,6 +54,57 @@ def _coverage(model, page, system, staff, x0, x1, space):
     return covered
 
 
+def merge_pedal_changes(pedals):
+    # A pedal change (release, then a new press on the same beat) keeps every note between the two
+    # drawn spans under the pedal, but Guitar Pro keeps one pedal automation per position, so the
+    # re-press was lost and the rest of the bar played without pedal. Merge the touching spans into
+    # one continuous pedal from the first press to the last release.
+    by_bar = {}
+    for marker in pedals:
+        by_bar.setdefault(marker["bar"], []).append(marker)
+    merged = []
+    for bar in sorted(by_bar):
+        markers = sorted(by_bar[bar], key=lambda m: (m["ratio"], 0 if m["type"] == "up" else 1))
+        k = 0
+        while k < len(markers):
+            if (k + 1 < len(markers) and markers[k]["type"] == "up" and markers[k + 1]["type"] == "down"
+                    and abs(markers[k + 1]["ratio"] - markers[k]["ratio"]) < 1e-9):
+                k += 2
+                continue
+            merged.append(markers[k])
+            k += 1
+    pedals[:] = merged
+
+
+def _double_bars(model, page_data):
+    # A thin pair of vertical strokes (gap about half a staff space) at a bar's right edge is a
+    # section double barline. Wider pairs belong to repeat signs or the final barline.
+    found = set()
+    for page in page_data:
+        atoms, systems = page["atoms"], page["systems"]
+        space = staff_space_for_page([s for sys in systems for s in (sys["top"], sys["bot"])])
+        verticals = [a for a in atoms if a["op"] in ("B", "S", "s", "b") and a["nc"] == 0 and a["nl"] == 1
+                     and _w(a) < space * 0.16 and _h(a) >= space * 8]
+        for si, system in enumerate(systems):
+            top, bot = system["top"]["top"], system["bot"]["bot"]
+            lines = sorted(a["nx"] for a in verticals if a["ny"] >= top - space * 0.4 and a["xy"] <= bot + space * 0.4)
+            for bar in model["bars"]:
+                if bar["page"] != page["number"] or bar["sys"] != si:
+                    continue
+                near = [x for x in lines if abs(x - bar["x1"]) <= space * 0.9]
+                clusters = []
+                for x in near:
+                    if clusters and x - clusters[-1][-1] < space * 0.2:
+                        clusters[-1].append(x)
+                    else:
+                        clusters.append([x])
+                if len(clusters) == 2:
+                    gap = sum(clusters[1]) / len(clusters[1]) - sum(clusters[0]) / len(clusters[0])
+                    if 0.35 * space <= gap <= 0.62 * space:
+                        found.add(bar["no"])
+    return sorted(found)
+
+
 def _next_event_index(bar, staff, x, space):
     # Marks that sit to the left of a beat (arpeggio, dynamics) belong to the first event at/right of them.
     for i, event in enumerate(bar["staff"][staff]):
@@ -290,6 +341,10 @@ def extract_marks(model, page_data, rulebook):
             bar = _nearest_bar(model, page["number"], system, atom["nx"], space, slack=1.6)
             if bar:
                 tempos.append({"bar": bar["no"], "bpm": int(text), "x": atom["nx"]})
+    merge_pedal_changes(pedals)
+    double_bars = _double_bars(model, page_data)
+    if double_bars:
+        model.setdefault("master", {})["doubleBars"] = double_bars
     model.update({"dynamics": dynamics, "hairpins": hairpins, "dims": dims, "ottavas": ottavas,
                   "arpeggios": arpeggios, "pedals": pedals, "tempo": tempos})
     model["warnings"].extend(warnings)

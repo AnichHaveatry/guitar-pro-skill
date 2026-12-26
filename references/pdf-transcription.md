@@ -94,7 +94,11 @@ Resolve in this order:
 - **Sustain pedal range** runs from the leftmost `Ped.` text to the right end-hook of its line; every
   note framed inside gets the pedal. Place it in beats, never as a fraction of the bar's x width —
   engraved spacing is uneven, so a width ratio starts the pedal mid-beat (schema `pedals` gives the
-  anchor mapping).
+  anchor mapping). A break in the middle of the line is either a real pedal change (release, then
+  press on the same beat: notes stay covered, merge the spans into one continuous pedal — Guitar
+  Pro cannot re-press at one position) or a real gap with notes outside every span (no pedal for
+  them). Decide by which notes each drawn span actually frames, not by where the marks fall in
+  between.
 - **Arpeggio direction** is the side of the arrowhead relative to the arpeggio's wavy body
   (`arpeggio` + `arpeggio_body` rules). GPIF names the low-to-high roll `Down`, so the builder
   inverts the printed direction; do not "fix" that back.
@@ -103,8 +107,13 @@ Resolve in this order:
   sharp as `x`. alphaTab alone spells by key signature; the builder rewrites both pitch properties
   from the model's `letter`/`acc`/`oct`.
 - **Ottava** marks cover note events only; a rest under the bracket carries no ottava property.
-- **Master marks** (`repeatStart`, `repeatEnd`, `alternateEndings`, `doubleBars`, `fermatas`,
-  `tempo` if unrecognized) are filled into the model from review before building.
+- **Barlines.** A section double barline is a thin pair of vertical strokes at a bar's right edge
+  (`master.doubleBars` = that bar; in Guitar Pro it is the right barline of the bar before the
+  next section). Repeat signs (thick+thin, wider pair, with dots) and the final barline look
+  similar: take them from the dots/ending brackets by review — `repeatStart` is the bar with the
+  sign at its left, `repeatEnd`/`alternateEndings` the bars carrying the ending brackets.
+- **Master marks** (`repeatStart`, `repeatEnd`, `alternateEndings`, `fermatas`, `tempo` if
+  unrecognized) are filled into the model from review before building.
 - `dim.` text lines map to decrescendo hairpins; fingerings and tempo words have no GP field here and
   stay out of the model.
 

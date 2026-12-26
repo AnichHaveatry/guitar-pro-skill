@@ -76,13 +76,18 @@ An underfull bar is not automatically an implicit rest; prove it against the sou
   `Ped.` text x and the line's end-hook x are mapped onto the beat ticks of that bar using the
   notehead x anchors of both staves. The press lands on the first beat whose leftmost note starts at
   or right of the text (1 staff space tolerance); the release lands on the start of the next beat
-  after the last note under the line, or `0.999` when the line reaches the bar end. A release and the
-  next press on the same tick are written `up` before `down`.
+  after the last note under the line, or `0.999` when the line reaches the bar end. A release and
+  the next press on the same beat (pedal change) are merged into one continuous pedal: Guitar Pro
+  keeps one automation per position and cannot re-press there, while every note between the two
+  spans stays covered.
 - `tempo`: `{bar, bpm}`. If absent, the builder uses 120 with a warning; prefer an explicit value.
 - `master`: optional `repeatStart: [bar]`, `repeatEnd: [{bar, count}]`,
   `alternateEndings: [{bar, value}]`, `doubleBars: [bar]`, and
-  `fermatas: [{bar, type}]`. Automatic extraction of these is not guaranteed; the extractor leaves
-  `master` absent, so fill it from the source review before building.
+  `fermatas: [{bar, type}]`. The extractor detects section double barlines (a thin pair of
+  vertical strokes at the bar's right edge) into `master.doubleBars`; repeat signs, endings,
+  fermatas and the `tempo` override are not detected — fill them from the source review. Note
+  `repeatStart` is the bar that carries the repeat sign at its left, `doubleBars` the bar whose
+  right barline is the double line.
 
 `examples/pdf_score_example.json` is a minimal executable example covering the model, GP builder and
 independent audit. Run `node scripts/selfcheck.mjs` after changing the schema, rules, builder or audit.

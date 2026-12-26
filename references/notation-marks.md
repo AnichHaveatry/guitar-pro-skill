@@ -176,20 +176,31 @@ that bar (not on the beat):
 ```
 
 - `Value` `0 1` = pedal **down**, `0 3` = pedal **up**; `<Bar>` is the 0-based master bar index,
-  `<Position>` the ratio within the bar (e.g. `x_down` at 38 % of the bar width → 0.38).
+  `<Position>` the beat position as a ratio of the bar (beat tick / bar ticks, `0` = bar start,
+  `0.5` = beat 3 in 4/4, `~0.999` = bar end). Never derive it from the bar's x width: engraved
+  spacing is uneven, so a width proportion starts the pedal mid-beat.
 - alphaTab model: `bar.sustainPedals` — array of `SustainPedalMarker { ratioPosition, pedalType }`
   (`SustainPedalMarkerType.Down=0, Hold=1, Up=2`). The exporter writes every non-Hold marker of
   every staff's bars: **push markers onto the bars of one staff only** (e.g. the lower staff)
   or you get duplicates. The reader auto-inserts `Hold` markers for bars inside a pedal span;
   the writer ignores them.
-- “Ped.” text in a printed score corresponds to the Down marker position; the line's end tick
-  to the Up marker (often just before/at the barline, possibly in the next bar).
+- **One marker per position**: Guitar Pro keeps a single pedal automation per position, so two
+  markers sharing a ratio collapse — the later re-press is lost and the rest of the bar plays
+  without pedal. A printed pedal **change** (`Ped. ─┐ Ped. ─┐` with the release hook touching the
+  next `Ped.`) is a release plus an immediate re-press on the same beat. Guitar Pro has no such
+  state on one beat; every note between the first press and the last release stays framed by the
+  pedal, so merge the touching spans into one continuous Down → Up covering the whole range.
+  When markers with different positions are built, `up` is emitted before `down` on a ratio tie
+  (alphaTab `finish()` turns a later `Down` on the same ratio into nothing).
+- In a printed score the `Ped.` text gives the Down position (coverage starts at the first beat
+  whose leftmost note starts at/right of the text) and the line's end hook gives the Up position
+  (the start of the next beat after the last note under the line, or `~0.999` at a bar end);
+  unlike the text, the printed glyph x of the start is not the ratio itself — map both x positions
+  to beat ticks with the notehead anchors of the bar's staves.
 - **Whole-bar pedals**: GP draws the pedal line from the Down marker position, so a source that
   prints one `Ped. ───┐` per bar covering the whole bar must be written as Down at ratio `0`
-  and Up at `~0.999` for each covered bar. Do not use the printed glyph x-offset directly: the
-  `Ped.` word sits right of the clef/key/time margin (≈ 0.1–0.4 of the bar width), which makes
-  GP show the pedal starting mid-bar. Determine the covered bars from the pedal span's x-range
-  overlap with the bars instead.
+  and Up at `~0.999` for each covered bar. The `Ped.` word sits right of the clef/key/time
+  margin (≈ 0.1–0.4 of the bar width); use the mapped beat position, not the raw x offset.
 
 ## Tempo and tempo changes
 
