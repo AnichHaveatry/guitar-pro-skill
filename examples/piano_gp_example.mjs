@@ -2,7 +2,7 @@
 // usage: node examples/piano_gp_example.mjs [out.gp]
 import fs from 'node:fs';
 import * as alphaTab from '@coderline/alphatab';
-import { readGpContainer, writeGpContainer, postProcessPianoGpif } from '../scripts/gp_lib.mjs';
+import { readGpContainer, writeGpContainer, postProcessPianoGpif, applyGpRsePatch } from '../scripts/gp_lib.mjs';
 
 const M = alphaTab.model;
 const DUR = { half: M.Duration.Half, quarter: M.Duration.Quarter, eighth: M.Duration.Eighth, '16th': M.Duration.Sixteenth };
@@ -72,7 +72,9 @@ const { entries, gpifName, gpifXml } = readGpContainer(bytes);
 // stay in the GPIF, notes carry ConcertPitch/Fret/Midi/String/TransposedPitch with String/Fret recomputed
 // from Midi (Guitar Pro's MIDI playback derives pitch from that position).
 const pp = postProcessPianoGpif(gpifXml);
-entries[gpifName] = strToU8(pp.gpifXml);
+// GP's factory Acoustic Piano sound/RSE blocks so RSE playback works in Guitar Pro (MIDI needs the String/Fret above)
+const rse = applyGpRsePatch(pp.gpifXml);
+entries[gpifName] = strToU8(rse.gpifXml);
 bytes = writeGpContainer(entries);
 
 const out = process.argv[2] || 'piano_example.gp';

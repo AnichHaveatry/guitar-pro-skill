@@ -17,6 +17,12 @@ must be verified, not a conversion.
      a small sample early, before doing the whole piece.
 3. Pick a representation that keeps the data cheap to edit: structured text first (one line per
    bar), then a parser to JSON, then the GP builder. Never hand-edit generated binary/XML.
+4. **Guitar targets: settle the octave before transcribing.** Read the clef (guitar treble = sounds
+   an octave below written; “8” above/below changes it). A melody sheet labelled “guitar” may be a
+   piano/flute sheet: apply the clef literally, look at the resulting frets, and if the top notes
+   need > ~17–20 (or > 24) frets on the top strings, tell the user and choose the octave together
+   (e.g. play at written pitch instead of a literal 8va). After the pitches are transcribed, place
+   them on strings/frets with `fretboard-fingering.md`.
 
 ## Structured text format that works
 

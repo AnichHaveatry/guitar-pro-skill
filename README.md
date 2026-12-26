@@ -27,7 +27,15 @@ node scripts\gp_compile.mjs example.ir.json -o out.gp
 
 # verify and render an SVG preview
 node scripts\gp_verify.mjs out.gp --expect example.ir.json --render out.svg
+
+# self-check of the toolkit after changing scripts/ or gp_lib.mjs
+node scripts\selfcheck.mjs
 ```
+
+Repo layout: `SKILL.md` (workflows + two jobs: faithful transcription vs guitar arrangement),
+`scripts/` (toolkit + `selfcheck.mjs`), `references/` (IR schema, techniques, fretboard fingering,
+arranging rules, GPIF quirks, notation marks, PDF transcription), `examples/`, `evals/` (task test
+prompts and trigger-eval queries for the skill description).
 
 ## How it works
 

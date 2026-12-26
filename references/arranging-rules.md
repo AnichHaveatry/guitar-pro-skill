@@ -1,7 +1,10 @@
 # Arranging rules — making a score playable on guitar
 
 Practical checklist for rewriting IR (Workflow E). Apply with judgment: keep the musical intent
-(melody, bass line, harmony, rhythm) while making the part physically playable.
+(melody, bass line, harmony, rhythm) while making the part physically playable. **This file is for
+arrangements only** (when the user asks to arrange/rewrite for guitar): it allows adding guitar
+techniques and changing octaves/voices. A faithful transcription keeps the source as it is — no
+added techniques; it only uses the position/chord-grip mapping rules in `fretboard-fingering.md`.
 
 ## Ask first: instrument, tone and style
 

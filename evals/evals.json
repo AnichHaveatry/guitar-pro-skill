@@ -1,0 +1,26 @@
+{
+  "skill_name": "guitar-pro",
+  "evals": [
+    {
+      "id": 0,
+      "name": "faithful-melody-refingering",
+      "prompt": "这份吉他旋律的五线谱导出成 .gp 了，但所有音都在一弦高把位，帮我把指板调成正常吉他手会用的位置，音高和节奏不要变。",
+      "expected_output": "Same sounding pitches and rhythm; string/fret redistributed into a playable position (e.g. one box position across strings, open strings where the pitch allows); gp_verify PASS; no added techniques or transposition without asking.",
+      "files": []
+    },
+    {
+      "id": 1,
+      "name": "inspect-and-roundtrip",
+      "prompt": "帮我读一下 song.gp 里前 8 小节每拍的音符和技法，再确认这个文件结构没问题。",
+      "expected_output": "gp_read --bar output for bars 1-8 with notes/string/fret/techniques, gp_verify PASS summary.",
+      "files": []
+    },
+    {
+      "id": 2,
+      "name": "piano-transcription-check",
+      "prompt": "把这份钢琴谱的 .gp 检查一遍，五线谱和踏板、力度记号对不对，钢琴音轨要能在 Guitar Pro 里正常发声。",
+      "expected_output": "gp_verify / independent audit results; piano track uses native Acoustic Piano RSE blocks, notes carry String/Fret consistent with Midi; any playback claim left to user play-test.",
+      "files": []
+    }
+  ]
+}

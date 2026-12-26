@@ -1,0 +1,22 @@
+[
+  {"query": "帮我把这个谱子转成 Guitar Pro 的 gp 文件", "should_trigger": true},
+  {"query": "能帮我看看这个 .gp 文件里第 12 小节弹的是什么吗", "should_trigger": true},
+  {"query": "这份六线谱音都挤在一弦 12 品以上，帮我换个好弹的指法", "should_trigger": true},
+  {"query": "把这首钢琴曲改成吉他指弹独奏，加点滑音和击勾弦", "should_trigger": true},
+  {"query": "我有个 musicxml，想变成 gp7 文件，顺手帮我验证一下音符有没有丢", "should_trigger": true},
+  {"query": "把这个吉他 pdf 扒成 tab，八度什么的按原谱来", "should_trigger": true},
+  {"query": "gp 文件打开以后钢琴音轨没声音，你帮我查一下 gpif 里的音色", "should_trigger": true},
+  {"query": "这个 gp 谱的推弦形状不太对，帮忙修一下并渲染个预览", "should_trigger": true},
+  {"query": "帮我给这首曲子编一个木吉他弹唱的伴奏谱", "should_trigger": true},
+  {"query": "how do I convert this alphaTex snippet into a Guitar Pro file and check it", "should_trigger": true},
+  {"query": "帮我写一个 Python 爬虫下载谱子网站的图片", "should_trigger": false},
+  {"query": "这周吉他课老师让我练爬格子，给我排个 20 分钟练习计划", "should_trigger": false},
+  {"query": "给我讲讲 CAGED 系统是什么原理", "should_trigger": false},
+  {"query": "帮我把这首歌的歌词翻译成英文", "should_trigger": false},
+  {"query": "用 matplotlib 画一个钢琴键盘的示意图", "should_trigger": false},
+  {"query": "我买了一把新吉他，帮我比较一下 Two Rock 和 Fender 的音色", "should_trigger": false},
+  {"query": "把这段 midi 文件转成 mp3", "should_trigger": false},
+  {"query": "帮我在 PDF 里把这份钢琴谱的页码标题改一下", "should_trigger": false},
+  {"query": "这个 Excel 表格里有 200 行吉他销量数据，做个数据透视表", "should_trigger": false},
+  {"query": "我想学一首新歌，推荐几首适合初学者的民谣", "should_trigger": false}
+]

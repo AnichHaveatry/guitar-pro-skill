@@ -1,0 +1,47 @@
+#!/usr/bin/env node
+// Self-check of the toolkit (run after changing scripts/ or gp_lib.mjs):
+// compiles + verifies the bundled IR examples, round-trips gp_read, and builds + verifies the
+// piano example (checks the RSE + String/Fret piano output).
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { readGpContainer } from './gp_lib.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.resolve(here, '..');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gp-smoke-'));
+const node = (script, args) => execFileSync(process.execPath, [path.join(root, script), ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+
+let failed = 0;
+const step = (name, fn) => {
+  try { const info = fn(); console.log(`ok   ${name}${info ? ` (${info})` : ''}`); }
+  catch (e) { failed++; console.log(`FAIL ${name}: ${String(e.stderr || e.message).trim().split('\n').slice(-3).join(' | ')}`); }
+};
+
+for (const ex of ['example.ir.json', 'dropd.ir.json']) {
+  const ir = path.join('examples', ex);
+  const out = path.join(tmp, ex.replace('.json', '.gp'));
+  step(`compile ${ex}`, () => { node('scripts/gp_compile.mjs', [path.join(root, ir), '-o', out, '--quiet']); return null; });
+  step(`verify ${ex}`, () => node('scripts/gp_verify.mjs', [out, '--expect', path.join(root, ir)]).trim().split('\n')[0]);
+  step(`read ${ex}`, () => { const j = JSON.parse(node('scripts/gp_read.mjs', [out, '--json'])); return `${j.tracks.length} track, ${j.tracks[0].bars.length} bars`; });
+}
+
+step('piano example', () => {
+  const out = path.join(tmp, 'piano.gp');
+  node('examples/piano_gp_example.mjs', [out]);
+  const v = node('scripts/gp_verify.mjs', [out]).trim().split('\n')[0];
+  const gpif = readGpContainer(fs.readFileSync(out)).gpifXml;
+  const notes = (gpif.match(/<Note id=/g) || []).length;
+  const withPos = (gpif.match(/<Property name="String">/g) || []).length;
+  const withFret = (gpif.match(/<Property name="Fret">/g) || []).length;
+  if (notes === 0 || withPos !== notes || withFret !== notes) throw new Error(`piano notes ${notes}, String ${withPos}, Fret ${withFret}`);
+  if (!gpif.includes('<AudioEngineState>RSE</AudioEngineState>')) throw new Error('piano AudioEngineState is not RSE');
+  if (/<Property name="Fret"><Fret>-?\d{6,}<\/Fret>/.test(gpif)) throw new Error('piano note with unset Fret (INT_MIN)');
+  return `${v}; ${notes} notes with String/Fret`;
+});
+
+fs.rmSync(tmp, { recursive: true, force: true });
+console.log(failed ? `SMOKE FAILED (${failed})` : 'SMOKE PASS');
+process.exit(failed ? 1 : 0);

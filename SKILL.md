@@ -1,5 +1,6 @@
 ---
 name: guitar-pro
+license: MIT
 description: Read, generate, edit, verify and preview Guitar Pro 7/8 (.gp) scores — guitar tablature and non-stringed piano tracks — with techniques including bends, slides, hammer-on/pull-off, tapping, natural/artificial harmonics, palm mute, let ring, vibrato, grace notes, dead notes, ties, arpeggio, brush/strum, tuplets. Converts MusicXML / alphaTex / legacy GP into .gp and checks correctness. Use whenever the user asks to create, inspect, edit, transcribe, arrange for guitar, or validate a Guitar Pro / .gp / GP7 / GP8 file, or mentions 吉他谱、六线谱、Guitar Pro、TAB 谱、钢琴谱、扒谱、改编成吉他谱.
 ---
 
@@ -10,6 +11,20 @@ representation (IR); `.gp` binaries are never edited by hand. Requires Node 18+ 
 already installed next to these scripts; if `node_modules` is missing run `npm install` in the skill
 root once).
 
+## Two different jobs — do not mix them up
+
+- **Transcribe / convert a score faithfully** (转写、还原、转成 .gp): reproduce the source as it is —
+  same pitches, rhythm, voices and marks. Do **not** add techniques that are not in the source (no
+  bends, slides, hammer-on, let ring … just because a guitarist could play them). You may choose
+  the `string`/`fret` positions that make the existing notes comfortable (see
+  `references/fretboard-fingering.md`); that changes no pitch. Octave / clef problems (a melody out
+  of guitar range, a 8va clef) are resolved with the user before changing the sounding octave.
+- **Arrange for guitar** (改成吉他谱 / 编成独奏 / 改编): only when the user asks for an arrangement.
+  Then rework the texture for the chosen instrument/style and use its idiomatic techniques (bends,
+  slides, hammer-on/pull-off, palm mute, let ring, harmonics, arpeggio, brush …): Workflow E and
+  `references/arranging-rules.md`.
+- If the request is ambiguous, ask which of the two the user wants instead of guessing.
+
 Scripts live in `scripts/` (resolve relative to this SKILL.md):
 
 | Script | Purpose |
@@ -18,9 +33,22 @@ Scripts live in `scripts/` (resolve relative to this SKILL.md):
 | `scripts/gp_compile.mjs <input> -o <out.gp> [--dump-tex] [--quiet]` | Compile IR JSON / alphaTex / MusicXML / GP → `.gp`, then auto-verify |
 | `scripts/gp_verify.mjs <file.gp> [--expect ir.json] [--render out.svg] [--width N]` | Structural invariants, IR event diff, headless SVG preview |
 | `scripts/gp_lib.mjs` | Shared library (import from custom scripts when needed): IR/GPIF conversion, `postProcessGpif`, `postProcessPianoGpif` (non-stringed piano tracks), `applyGpRsePatch` (GP8 piano playback fix), `makeSettings`, rendering |
+| `scripts/selfcheck.mjs` | Self-check of the toolkit after any change to `scripts/` or `gp_lib.mjs` (compile / read / verify / piano example) |
 
 Always run `gp_compile` or `gp_verify` and read its `PASS` / `ERROR` output before telling the user a
 file is done. `PASS` means the re-parsed `.gp` matches the intended IR event-by-event.
+
+## When to read which reference
+
+| Read | When |
+| --- | --- |
+| `references/ir-schema.md` | writing or editing IR JSON (every field, every mark) |
+| `references/techniques.md` | adding a technique to an IR note/beat |
+| `references/fretboard-fingering.md` | placing notes on strings/frets — melody boxes, chord grips, clef/octave traps, style-specific fingering |
+| `references/arranging-rules.md` | arranging a score for guitar (Workflow E): instrument/style choice, playability limits, solo fingerstyle |
+| `references/gpif-quirks.md` | GPIF / alphaTab exporter quirks: piano tracks, RSE playback, `String`/`Fret`, 8va, tempos, ties |
+| `references/notation-marks.md` | GPIF snippets + alphaTab API for dynamics, accents, hairpins, 8va, fermatas, pedals, tempo, clef/key/time |
+| `references/pdf-transcription.md` | transcribing from an image / vector PDF score (tick assertions, glyph geometry, cross-checks) |
 
 ## Workflow A — inspect an existing `.gp`
 
@@ -63,6 +91,10 @@ State this to the user if the source file used RSE/audio.
 - Images / PDF: not automated in this MVP. Read the source visually, transcribe into a structured
   text first, then IR/alphaTex and compile; follow `references/pdf-transcription.md` (tick-total
   assertions, independent cross-check, magnified bar crops).
+- Placing transcribed notes on the fretboard (guitar melody, single line, or any guitar staff →
+  TAB): choose `string`/`fret` with `references/fretboard-fingering.md` — check the clef/octave
+  first (a treble‑8va clef can push the melody beyond the guitar: ask the user instead of
+  transposing), then pick one position box or chord grips instead of piling notes on one string.
 - Legacy GP3–GP6: `gp_read` loads them through alphaTab into IR (best effort; some effects may be
   approximated), then compile as in Workflow C.
 
@@ -91,7 +123,8 @@ If the user is not available, state the instrument/tone you assume. The rules be
 - Reduce dense piano/organ textures to melody + bass + 2–4 chord tones; drop doubled octaves.
 - Use the technique vocabulary the file supports: hammer-on/pull-off for same-string legato runs
   (`hopo`), slides (`slideOut`), bends (`bend`), palm mute (`palmMute`), let ring (`letRing`),
-  arpeggio / brush on chords (`arpeggio`, `brush`), harmonics (`harmonic`).
+  arpeggio / brush on chords (`arpeggio`, `brush`), harmonics (`harmonic`). Where the notes sit on
+  the neck — position boxes, chord grips, capo/tuning choices — is in `references/fretboard-fingering.md`.
 - Always re-run `gp_compile` (which checks midi/string/fret consistency and bar durations) and inspect
   the rendered SVG or playable preview.
 
@@ -211,4 +244,5 @@ Accepted, harmless quantisations (reported as warnings): bend middle offsets rou
 - Non-stringed (piano) tracks are built with the alphaTab model + `postProcessPianoGpif`, not with
   `gp_compile` (which is stringed-only). Playback in Guitar Pro cannot be verified locally.
 - References: `references/ir-schema.md`, `references/techniques.md`, `references/arranging-rules.md`,
-  `references/gpif-quirks.md`, `references/notation-marks.md`, `references/pdf-transcription.md`.
+  `references/fretboard-fingering.md`, `references/gpif-quirks.md`, `references/notation-marks.md`,
+  `references/pdf-transcription.md`.
