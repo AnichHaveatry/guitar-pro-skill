@@ -187,7 +187,8 @@ quantisations (bend middle offsets, grace-beat duration) are reported as warning
 - PDF automation currently supports fontless-vector two-staff systems and the rules present in
   `data/glyph-rules.json`. Other layouts, scanned-image OMR and MIDI import are not automated;
   alphaTab reads MusicXML, alphaTex, Capella, TablEdit, GP3–GP8. TablEdit/Capella are untested here.
-  Arpeggio direction and unclassified marks require review; do not claim full-source fidelity merely
-  because the generated file passes structural checks.
+  Unclassified marks, mid-bar clef changes (one clef per bar) and `master` repeats/endings/fermatas
+  require review; do not claim full-source fidelity merely because the generated file passes
+  structural checks.
 - Non-stringed (piano) tracks are built with the alphaTab model + `postProcessPianoGpif`, not with
   `gp_compile` (which is stringed-only). Playback in Guitar Pro cannot be verified locally.

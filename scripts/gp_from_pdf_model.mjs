@@ -135,7 +135,10 @@ for (const sourceBar of model.bars) {
         if (arpeggioAt.has(`${sourceBar.no}:${staffName}:${eventIndex}`)) {
           const direction = arpeggioAt.get(`${sourceBar.no}:${staffName}:${eventIndex}`);
           if (!direction) arpeggioDirectionsUnknown++;
-          beat.brushType = direction === 'down' ? M.BrushType.ArpeggioDown : M.BrushType.ArpeggioUp;
+          // GPIF/alphaTab naming is inverted relative to the printed arrow: GPIF "Down" (BrushType.ArpeggioDown)
+          // draws the arrowhead at the top pointing up and rolls the chord low to high. The model's
+          // `direction` is the arrowhead direction in the source, so `up` maps to ArpeggioDown.
+          beat.brushType = direction === 'down' ? M.BrushType.ArpeggioUp : M.BrushType.ArpeggioDown;
           beat.brushDuration = 226;
         }
       }
@@ -179,7 +182,9 @@ for (const marker of model.pedals || []) {
 let pedalCount = 0;
 for (const [barNumber, markers] of pedalsByBar) {
   const bar = barObjects.bass[barNumber - 1];
-  for (const marker of markers.sort((a, b) => a.ratio - b.ratio)) {
+  // A release and the next press on the same tick must stay in this order: alphaTab's finish() turns a
+  // Down marker into a Hold when the previous marker has the same ratio and then drops the Up marker.
+  for (const marker of markers.sort((a, b) => (a.ratio - b.ratio) || ((a.type === 'up' ? 0 : 1) - (b.type === 'up' ? 0 : 1)))) {
     const pedal = new M.SustainPedalMarker();
     pedal.ratioPosition = marker.ratio;
     pedal.pedalType = marker.type === 'down' ? M.SustainPedalMarkerType.Down : M.SustainPedalMarkerType.Up;
@@ -205,18 +210,85 @@ for (const item of master.fermatas || []) {
   score.masterBars[item.bar - 1].addFermata(0, fermata);
 }
 
+// Source spelling: alphaTab spells every pitch from the key signature, so notes the source writes
+// enharmonically (B#, E#, F##, ...) come out as C, F, G. Rewrite ConcertPitch/TransposedPitch of every
+// note from the model's own letter/acc/oct; double sharp is written "x" as Guitar Pro does.
+function patchModelSpelling(xml, model) {
+  const spelling = new Map();
+  for (const bar of model.bars) {
+    for (const staff of ['treble', 'bass']) {
+      for (const event of bar.staff[staff]) {
+        if (event.kind !== 'note') continue;
+        for (const note of event.notes || []) {
+          if (!note.letter || !Number.isInteger(note.acc) || !Number.isInteger(note.oct)) continue;
+          spelling.set(`${bar.no}:${staff}:${note.midi}`, note);
+        }
+      }
+    }
+  }
+  const bars = new Map();
+  for (const m of xml.matchAll(/<Bar id="(\d+)">([\s\S]*?)<\/Bar>/g)) bars.set(m[1], m[2]);
+  const voices = new Map();
+  for (const m of xml.matchAll(/<Voice id="(\d+)">\s*<Beats>([^<]*)<\/Beats>/g)) voices.set(m[1], m[2].trim().split(/\s+/).filter(Boolean));
+  const beats = new Map();
+  for (const m of xml.matchAll(/<Beat id="(\d+)">([\s\S]*?)<\/Beat>/g)) beats.set(m[1], m[2]);
+  const noteRef = new Map();
+  const masterBars = [...xml.matchAll(/<MasterBar>([\s\S]*?)<\/MasterBar>/g)];
+  masterBars.forEach((m, index) => {
+    const barIds = (/<Bars>([^<]+)<\/Bars>/.exec(m[1]) || [])[1];
+    if (!barIds || !model.bars[index]) return;
+    barIds.trim().split(/\s+/).forEach((barId, staffIndex) => {
+      const barXml = bars.get(barId);
+      if (!barXml) return;
+      const voiceIds = ((/<Voices>([^<]+)<\/Voices>/.exec(barXml) || [])[1] || '').trim().split(/\s+/);
+      for (const voiceId of voiceIds) {
+        if (voiceId === '-1') continue;
+        for (const beatId of voices.get(voiceId) || []) {
+          const beatXml = beats.get(beatId);
+          if (!beatXml) continue;
+          const ottava = (/<Ottavia>([^<]+)<\/Ottavia>/.exec(beatXml) || [])[1];
+          const shift = ottava === '8va' ? 12 : ottava === '8vb' ? -12 : 0;
+          const noteIds = ((/<Notes>([^<]*)<\/Notes>/.exec(beatXml) || [])[1] || '').trim().split(/\s+/);
+          for (const noteId of noteIds) {
+            if (noteId) noteRef.set(noteId, { barNo: model.bars[index].no, staff: staffIndex === 0 ? 'treble' : 'bass', shift });
+          }
+        }
+      }
+    });
+  });
+  const ACC = { '-2': 'bb', '-1': 'b', '0': '', '1': '#', '2': 'x' };
+  let respelled = 0;
+  const out = xml.replace(/<Note id="(\d+)">([\s\S]*?)<\/Note>/g, (whole, id, body) => {
+    const ref = noteRef.get(id);
+    if (!ref) return whole;
+    const midiM = /<Property name="Midi"><Number>(\d+)<\/Number><\/Property>/.exec(body);
+    if (!midiM) return whole;
+    const written = Number(midiM[1]) - ref.shift;
+    const note = spelling.get(`${ref.barNo}:${ref.staff}:${written}`);
+    if (!note) return whole;
+    const acc = ACC[String(note.acc)];
+    const pitch = (octaveField) => `<Pitch><Step>${note.letter}</Step><Accidental>${acc}</Accidental><Octave>${octaveField}</Octave></Pitch>`;
+    let next = body.replace(/(<Property name="ConcertPitch">)[\s\S]*?(<\/Property>)/, `$1${pitch(note.oct + 1 + ref.shift / 12)}$2`);
+    next = next.replace(/(<Property name="TransposedPitch">)[\s\S]*?(<\/Property>)/, `$1${pitch(note.oct + 1)}$2`);
+    if (next !== body) respelled++;
+    return `<Note id="${id}">${next}</Note>`;
+  });
+  return { xml: out, respelled };
+}
+
 score.finish(settings);
 let bytes = new alphaTab.exporter.Gp7Exporter().export(score, settings);
 const { entries, gpifName, gpifXml } = readGpContainer(bytes);
 const processed = postProcessGpif(gpifXml, null);
 const piano = postProcessPianoGpif(processed);
-const rse = applyGpRsePatch(piano.gpifXml);
+const spelled = patchModelSpelling(piano.gpifXml, model);
+const rse = applyGpRsePatch(spelled.xml);
 entries[gpifName] = new TextEncoder().encode(rse.gpifXml);
 bytes = writeGpContainer(entries);
 fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
 fs.writeFileSync(out, bytes);
 console.log(JSON.stringify({ output: out, bytes: bytes.length, bars: model.bars.length,
   notes: noteRefs.size ? [...noteRefs.values()].reduce((sum, refs) => sum + refs.length, 0) : 0,
-  ties: tieCount, pedalMarkers: pedalCount, stavesTuned: piano.tuned,
+  ties: tieCount, pedalMarkers: pedalCount, stavesTuned: piano.tuned, respelled: spelled.respelled,
   arpeggioDirectionsUnknown, rsePatched: rse.patched }));
 if (arpeggioDirectionsUnknown) console.warn(`WARN: ${arpeggioDirectionsUnknown} arpeggio directions default to up; review in the source and Guitar Pro`);

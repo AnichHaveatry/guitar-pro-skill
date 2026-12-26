@@ -41,6 +41,10 @@ one voice per staff; other layouts need another builder.
 
 - Coordinates use the source PDF's top-left coordinate system. `x0`/`x1` are bar boundaries; event
   `x` and note `cx` support mark placement and tie identity.
+- `clef` is the clef the builder writes for the whole bar. When a staff changes clef mid-bar the source
+  sequence is kept in `midbar_clefs[staff]` and `clef` holds the resolved choice: the clef with the
+  smaller worst-case ledger stack for that bar's notes, ties keeping the bar-start clef (Guitar Pro
+  stores one clef per bar). The extractor records this as a warning.
 - `time` is per bar. Capacity is `3840 * numerator / denominator`; a quarter note is 960 ticks.
 - `key.accidentals` is signed: sharps positive, flats negative. `mode` is `Major` or `Minor`; mode does
   not change extracted MIDI pitches.
@@ -62,14 +66,23 @@ An underfull bar is not automatically an implicit rest; prove it against the sou
 - `hairpins` / `dims`: `{staff, type, beats: [{bar, event}], ...}`; `type` is `cresc` or `decresc`.
 - `ottavas`: `{staff, direction, beats}`. `direction: up` adds 12 to sounding MIDI and displays `8va`;
   `down` subtracts 12 and displays `8vb`. Rest events need no ottava property.
-- `arpeggios`: `{bar, staff, event, direction}`. `direction` is `up`, `down`, or `null`. Null means
-  unresolved: the builder currently defaults up and emits a warning; review before final delivery.
+- `arpeggios`: `{bar, staff, event, direction}`. `direction` is the printed arrowhead side in the
+  source: `up` = arrowhead at the top, chord rolled low to high; `down` = arrowhead at the bottom.
+  GPIF/alphaTab name the low-to-high roll `Down` (`ArpeggioDown` draws the top, upward arrowhead), so
+  the builder writes `Down` for `up` and the audit expects the same. `null` (arrowhead without a
+  body) falls back to `up` with a builder warning.
 - `pedals`: `{bar, ratio, type}` where `type` is `down` or `up`, ratio is within `[0, 0.999]`, and the
-  marker belongs to the lower staff. Derive the down position from `Ped.` text, not the line start.
+  marker belongs to the lower staff. Positions are beat positions, not bar-width proportions: the
+  `Ped.` text x and the line's end-hook x are mapped onto the beat ticks of that bar using the
+  notehead x anchors of both staves. The press lands on the first beat whose leftmost note starts at
+  or right of the text (1 staff space tolerance); the release lands on the start of the next beat
+  after the last note under the line, or `0.999` when the line reaches the bar end. A release and the
+  next press on the same tick are written `up` before `down`.
 - `tempo`: `{bar, bpm}`. If absent, the builder uses 120 with a warning; prefer an explicit value.
 - `master`: optional `repeatStart: [bar]`, `repeatEnd: [{bar, count}]`,
   `alternateEndings: [{bar, value}]`, `doubleBars: [bar]`, and
-  `fermatas: [{bar, type}]`. Automatic extraction of these is not guaranteed.
+  `fermatas: [{bar, type}]`. Automatic extraction of these is not guaranteed; the extractor leaves
+  `master` absent, so fill it from the source review before building.
 
 `examples/pdf_score_example.json` is a minimal executable example covering the model, GP builder and
 independent audit. Run `node scripts/selfcheck.mjs` after changing the schema, rules, builder or audit.

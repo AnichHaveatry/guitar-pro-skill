@@ -161,6 +161,9 @@ program 0, track name e.g. `Piano`. GP still stores every staff as if it had str
   sounds an octave above it. `gp_read`/`gp_verify` round-trip it; alphaTex is `{nh}`.
 - **Arpeggio / brush**: beat-level `arpeggio: "up"|"down"` + `arpDur`, `brush: "up"|"down"` +
   `brushDur` (GP ticks, e.g. 226 rolled chord, 60 brush). `postProcessGpif` fixes the XProperty ids.
+  GPIF `Down` (alphaTab `ArpeggioDown`, 4) is the low-to-high roll, drawn with the arrowhead at the
+  top pointing up; `Up` (3) draws the arrowhead at the bottom pointing down (alphaTab's brush
+  renderer and GPIF writer case 3/4). Map a printed up-arrow to `Down`.
 - **Let ring / accent / vibrato / staccato / palm mute / tenuto** all round-trip as documented in
   `techniques.md`.
 

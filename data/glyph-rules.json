@@ -32,11 +32,12 @@
     {"id":"dynamic.pp","label":"dynamic_pp","status":"verified","match":{"op":["f"],"nc":[29,29],"nl":[21,21],"w":[2.80,3.20],"h":[1.60,2.00]},"evidence":["Combined pp glyph"]},
     {"id":"dynamic.p.pdfkit","label":"dynamic_p","status":"verified","match":{"op":["f"],"nc":[15,15],"nl":[11,11],"w":[1.60,1.84],"h":[1.60,1.92]},"evidence":["p glyph; a preceding m forms mp"]},
     {"id":"dynamic.p.generic","label":"dynamic_p","status":"provisional","match":{"op":["f"],"nc":[33,33],"nl":[3,3],"w":[1.68,1.88],"h":[1.52,1.68]},"evidence":["Alternate p glyph"]},
-    {"id":"dynamic.m","label":"dynamic_m","status":"provisional","match":{"op":["f"],"nc":[42,44],"nl":[8,9],"w":[1.64,1.80],"h":[1.00,1.20]},"evidence":["m letter for mp/mf"]},
+    {"id":"dynamic.m","label":"dynamic_m","status":"provisional","match":{"op":["f"],"nc":[42,44],"nl":[8,9],"w":[1.52,1.80],"h":[1.00,1.20]},"evidence":["m letter for mp/mf; width measured 1.59 staff spaces"]},
     {"id":"dynamic.f","label":"dynamic_f","status":"provisional","match":{"op":["f"],"nc":[38,38],"nl":[6,6],"w":[1.92,2.16],"h":[2.32,2.56]},"evidence":["f letter"]},
     {"id":"dynamic.ff","label":"dynamic_ff","status":"verified","match":{"op":["f"],"nc":[68,68],"nl":[18,18],"w":[2.80,3.20],"h":[2.40,2.80]},"evidence":["Combined ff glyph"]},
     {"id":"ottava.eight","label":"ottava_8","status":"verified","match":{"op":["f"],"nc":[12,15],"nl":[0,0],"w":[1.04,1.32],"h":[1.48,1.64]},"evidence":["8 digit attached to an ottava dashed line"]},
-    {"id":"arpeggio","label":"arpeggio","status":"verified","match":{"op":["f"],"nc":[18,18],"nl":[5,5],"w":[1.20,1.52],"h":[0.5,4.0]},"evidence":["Arpeggio arrow; direction still requires notation review"]},
+    {"id":"arpeggio","label":"arpeggio","status":"verified","match":{"op":["f"],"nc":[18,18],"nl":[5,5],"w":[1.20,1.52],"h":[0.5,4.0]},"evidence":["Arpeggio arrowhead; direction = its side (top or bottom) relative to the arpeggio_body segments"]},
+    {"id":"arpeggio.body","label":"arpeggio_body","status":"verified","match":{"op":["f"],"nc":[20,20],"nl":[4,4],"w":[0.60,0.72],"h":[0.98,1.14]},"evidence":["Wavy body segment of an arpeggio (two or more stacked per chord); paired with the arrowhead whose centre is above or below the body centre"]},
     {"id":"pedal.text","label":"pedal_text","status":"verified","match":{"op":["f"],"nc":[40,60],"nl":[0,4],"w":[2.40,3.40],"h":[1.52,2.08]},"evidence":["Ped. word; the following solid line and end tick define the span"]},
     {"id":"tempo.note","label":"tempo_note","status":"verified","match":{"op":["f"],"nc":[8,8],"nl":[3,3],"w":[0.96,1.12],"h":[2.40,2.72]},"evidence":["Note glyph to the left of tempo equals sign and digits"]}
   ]

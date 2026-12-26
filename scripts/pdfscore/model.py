@@ -88,6 +88,40 @@ def _staff_for_y(system, y):
     return "treble" if y < mid else "bass"
 
 
+# Diatonic index (octave * 7 + C..B letter) of the bottom and top staff line of each clef.
+STAFF_LINES = {"treble": (30, 38), "bass": (18, 26)}
+
+
+def ledger_lines(dia, clef):
+    bottom, top = STAFF_LINES[clef]
+    if dia < bottom:
+        return (bottom - dia) // 2
+    if dia > top:
+        return (dia - top) // 2
+    return 0
+
+
+def apply_midbar_clef_policy(bars, warnings):
+    # Guitar Pro stores one clef per bar and staff, so a clef that changes inside a bar cannot be
+    # reproduced. Keep the candidate clef with the smaller worst-case ledger stack (ties keep the
+    # clef the bar starts in); the source sequence stays in midbar_clefs for review.
+    for bar in bars:
+        for staff, sequence in (bar.get("midbar_clefs") or {}).items():
+            notes = [note for event in bar["staff"][staff] if event["kind"] == "note"
+                     for note in event.get("notes", [])]
+            if len(set(sequence)) < 2 or not notes:
+                continue
+            start, other = sequence[0], ("bass" if sequence[0] == "treble" else "treble")
+            def cost(clef):
+                lines = [ledger_lines(n["oct"] * 7 + LETTERS.index(n["letter"]), clef) for n in notes]
+                return max(lines), sum(lines)
+            chosen = other if cost(other) < cost(start) else start
+            bar["clef"][staff] = chosen
+            warnings.append(f"bar {bar['no']} {staff}: clef changes {'->'.join(sequence)} inside the bar; "
+                            f"one clef per bar kept ({chosen}, ledger lines max {cost(chosen)[0]} "
+                            f"vs {cost(start if chosen == other else other)[0]})")
+
+
 def _in_system_y(page_systems, index, y, space):
     system = page_systems[index]
     lo = ((page_systems[index - 1]["bot"]["bot"] + system["top"]["top"]) / 2
@@ -494,6 +528,7 @@ def build_score_model(page_data, rulebook, metadata=None):
         all_records.extend(records)
         labels_by_page[page["number"]] = labels
     bars, arcs = resolve_pitches(all_records, page_data, rulebook, warnings)
+    apply_midbar_clef_policy(bars, warnings)
     ties, unresolved = resolve_ties(bars, arcs)
     warnings.extend(infer_meters(bars))
     proposals = []

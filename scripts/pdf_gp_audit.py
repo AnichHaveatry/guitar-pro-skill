@@ -86,7 +86,11 @@ def audit(gp_path, model):
     for mark in model.get("ottavas", []):
         for beat in mark["beats"]:
             ottava_at[(beat["bar"], mark["staff"], beat["event"])] = mark.get("direction", "up")
-    arpeggio_at = {(m["bar"], m["staff"], m["event"]): m.get("direction") or "up" for m in model.get("arpeggios", [])}
+    # GPIF names arpeggios by the roll direction, opposite to the printed arrow: model `direction` is
+    # the arrowhead side in the source (`up` = arrowhead at top, low-to-high roll) and GPIF/alphaTab
+    # write that as <Arpeggio>Down</Arpeggio>.
+    arpeggio_at = {(m["bar"], m["staff"], m["event"]): {"up": "Down", "down": "Up"}.get(m.get("direction") or "up")
+                   for m in model.get("arpeggios", [])}
     expected_dynamics = {}
     for staff in ("treble", "bass"):
         current = "mf"
@@ -152,8 +156,7 @@ def audit(gp_path, model):
                 if text(beat, "Hairpin") != hairpin_at.get((expected_bar["no"], staff, event_index)):
                     errors.append(f"bar {expected_bar['no']} {staff} beat {event_index}: hairpin mismatch")
                 actual_arpeggio = text(beat, "Arpeggio")
-                expected_arpeggio = arpeggio_at.get((expected_bar["no"], staff, event_index))
-                expected_arpeggio_text = expected_arpeggio.capitalize() if expected_arpeggio else None
+                expected_arpeggio_text = arpeggio_at.get((expected_bar["no"], staff, event_index))
                 if actual_arpeggio != expected_arpeggio_text:
                     errors.append(f"bar {expected_bar['no']} {staff} beat {event_index}: arpeggio {actual_arpeggio} != {expected_arpeggio_text}")
                 actual_dynamic = DYN_NAME.get(text(beat, "Dynamic"))
@@ -190,6 +193,15 @@ def audit(gp_path, model):
                         errors.append(f"bar {expected_bar['no']} {staff} beat {event_index}: ConcertPitch != Midi")
                     if transposed is not None and pitch_midi(transposed) != midi - shift:
                         errors.append(f"bar {expected_bar['no']} {staff} beat {event_index}: TransposedPitch != written pitch")
+                    if transposed is not None:
+                        step = transposed.findtext("Step")
+                        acc_text = (transposed.findtext("Accidental") or "").strip()
+                        alter = {"": 0, "#": 1, "##": 2, "x": 2, "b": -1, "bb": -2}.get(acc_text)
+                        source = next((n for n in event["notes"] if n.get("letter") and n["midi"] + shift == midi), None)
+                        if source is not None:
+                            stats["spelled"] += 1
+                            if step != source["letter"] or alter != source["acc"]:
+                                errors.append(f"bar {expected_bar['no']} {staff} beat {event_index}: written spelling {step}{acc_text} != source {source['letter']}{source['acc']}")
                     tie = note.find("Tie")
                     if tie is not None:
                         if tie.get("origin") == "true":

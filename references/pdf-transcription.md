@@ -78,13 +78,35 @@ Resolve in this order:
    `overlay`; use 600-dpi crops for scanned scores.
 2. **Meter and clef.** Automatic meter inference is evidence, not proof. `3/4` and `6/8` need visual
    confirmation. Mixed `4/4`/`12/8` requires a bar-level review. Confirm inline clefs and ottava
-   sounding pitch separately from written pitch.
+   sounding pitch separately from written pitch. A clef that changes mid-bar cannot be stored in
+   Guitar Pro (one clef per bar): the extractor keeps the source sequence in `midbar_clefs` and
+   writes the clef with the smaller worst-case ledger stack into `clef`, with a warning — check it.
 3. **Unresolved arcs and attachment warnings.** Same-pitch arcs become ties; different pitches are
    slurs or extraction errors. Review cross-system ties globally.
 4. **Unclassified clusters.** Classify recurring shapes that affect notes, rhythm, clefs,
    accidentals or marks. Header/title text may remain unclassified.
-5. **Explicit uncertainty.** Arpeggio direction, repeats/endings, renderer-specific glyphs and marks
-   without reliable detectors stay warnings. Record them; do not silently invent semantics.
+5. **Explicit uncertainty.** Repeats/endings, double bars, fermatas, renderer-specific glyphs and
+   marks without reliable detectors stay warnings; `master` is not detected. Record them; do not
+   silently invent semantics.
+
+### Faithful-reading rules
+
+- **Sustain pedal range** runs from the leftmost `Ped.` text to the right end-hook of its line; every
+  note framed inside gets the pedal. Place it in beats, never as a fraction of the bar's x width —
+  engraved spacing is uneven, so a width ratio starts the pedal mid-beat (schema `pedals` gives the
+  anchor mapping).
+- **Arpeggio direction** is the side of the arrowhead relative to the arpeggio's wavy body
+  (`arpeggio` + `arpeggio_body` rules). GPIF names the low-to-high roll `Down`, so the builder
+  inverts the printed direction; do not "fix" that back.
+- **Pitch spelling** follows the source: read the letter/accidental from the notehead position and
+  the in-bar accidental state, keep enharmonics as printed (`B#`, `E#`, `F##`), and write double
+  sharp as `x`. alphaTab alone spells by key signature; the builder rewrites both pitch properties
+  from the model's `letter`/`acc`/`oct`.
+- **Ottava** marks cover note events only; a rest under the bracket carries no ottava property.
+- **Master marks** (`repeatStart`, `repeatEnd`, `alternateEndings`, `doubleBars`, `fermatas`,
+  `tempo` if unrecognized) are filled into the model from review before building.
+- `dim.` text lines map to decrescendo hairpins; fingerings and tempo words have no GP field here and
+  stay out of the model.
 
 Never widen a glyph rule merely to make ticks pass. Add a separate variant with evidence, or correct
 the model with source coordinates and rerun the gate.

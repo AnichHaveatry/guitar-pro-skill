@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from .atoms import staff_space_for_page
-from .model import _cx, _cy, _h, _staff_for_y, _w
+from .model import _cx, _cy, _h, _staff_for_y, _w, event_ticks, meter_ticks
 
 
 def _bar_at(model, page, system, x, y, space, x_slack=0.4, y_slack=7):
@@ -52,6 +52,49 @@ def _coverage(model, page, system, staff, x0, x1, space):
             if x0 <= event["x"] <= x1:
                 covered.append({"bar": bar["no"], "event": i})
     return covered
+
+
+def _next_event_index(bar, staff, x, space):
+    # Marks that sit to the left of a beat (arpeggio, dynamics) belong to the first event at/right of them.
+    for i, event in enumerate(bar["staff"][staff]):
+        if event["x"] >= x - space * 0.3:
+            return i
+    return None
+
+
+def _bar_anchors(bar, space):
+    # Beat tick -> x range of the visible glyphs starting there, pooled over both staves. Pedal spans
+    # are measured in beats this way: a proportion of the bar's x width lands mid-beat whenever the
+    # horizontal spacing is uneven (engraved scores space beats by their note values, not linearly).
+    groups = {}
+    for staff in ("treble", "bass"):
+        tick = 0
+        for event in bar["staff"][staff]:
+            if event["kind"] == "note" and event.get("notes"):
+                x = min(note["cx"] for note in event["notes"])
+            else:
+                x = event["x"] + space * 0.52
+            groups.setdefault(tick, []).append(x)
+            tick += event_ticks(event)
+    return [(tick, min(groups[tick]), max(groups[tick])) for tick in sorted(groups)]
+
+
+def _tick_down(anchors, x, space):
+    group = 0
+    for k, (_, left, _) in enumerate(anchors):
+        if x >= left - space:
+            group = k
+    return anchors[group][0]
+
+
+def _tick_up(anchors, x, space):
+    group = -1
+    for k, (_, left, _) in enumerate(anchors):
+        if x + space * 0.48 >= left:
+            group = k
+    if group < 0:
+        return anchors[0][0]
+    return anchors[group + 1][0] if group + 1 < len(anchors) else None
 
 
 def extract_marks(model, page_data, rulebook):
@@ -141,7 +184,7 @@ def extract_marks(model, page_data, rulebook):
             sys = systems[system]
             staff_box = sys["top"] if staff == "treble" else sys["bot"]
             direction = "up" if y < (staff_box["top"] + staff_box["bot"]) / 2 else "down"
-            x0, x1 = digit["nx"] - space * 0.32, line["xx"] + space
+            x0, x1 = digit["nx"] - space, line["xx"] + space
             covered = _coverage(model, page["number"], system, staff, x0, x1, space)
             covered = [ref for ref in covered
                        if model["bars"][ref["bar"] - 1]["staff"][staff][ref["event"]]["kind"] == "note"]
@@ -158,11 +201,19 @@ def extract_marks(model, page_data, rulebook):
             if not bar:
                 continue
             staff = _staff_for_y(systems[system], _cy(atom))
-            event = _event_index(bar, staff, atom["nx"] + space * 0.6, space)
+            event = _next_event_index(bar, staff, atom["nx"], space)
+            bodies = [other for j, other in enumerate(atoms) if "arpeggio_body" in labels[j]
+                      and abs(_cx(other) - _cx(atom)) <= space * 1.2
+                      and abs(_cy(other) - _cy(atom)) <= space * 4.5]
+            direction = None
+            if bodies:
+                body_cy = sum(_cy(other) for other in bodies) / len(bodies)
+                direction = "up" if _cy(atom) < body_cy else "down"
             if event is not None:
                 arpeggios.append({"bar": bar["no"], "staff": staff, "event": event,
-                                  "direction": None, "x": atom["nx"]})
-                warnings.append(f"bar {bar['no']} {staff}: arpeggio direction needs visual/GP confirmation")
+                                  "direction": direction, "x": atom["nx"]})
+                if direction is None:
+                    warnings.append(f"bar {bar['no']} {staff}: arpeggio arrowhead has no body segment; direction unresolved")
         pedal_lines = []
         for atom in atoms:
             if not (atom["op"] in ("S", "s") and atom["nc"] == 0 and atom["nl"] == 1
@@ -192,12 +243,12 @@ def extract_marks(model, page_data, rulebook):
             end_bar = _nearest_bar(model, page["number"], si, line["xx"], space, slack=0.2)
             if not start_bar or not end_bar:
                 continue
-            r0 = (down_x - start_bar["x0"]) / (start_bar["x1"] - start_bar["x0"])
-            r1 = (line["xx"] - end_bar["x0"]) / (end_bar["x1"] - end_bar["x0"])
-            if r0 < 0.02:
-                r0 = 0.0
-            if r1 > 0.92:
-                r1 = 0.999
+            total0 = meter_ticks(start_bar["time"])
+            total1 = meter_ticks(end_bar["time"])
+            t0 = _tick_down(_bar_anchors(start_bar, space), down_x, space)
+            t1 = _tick_up(_bar_anchors(end_bar, space), line["xx"], space)
+            r0 = t0 / total0
+            r1 = min((total1 if t1 is None else t1) / total1, 0.999)
             pedals.append({"bar": start_bar["no"], "ratio": round(max(0, min(0.999, r0)), 4), "type": "down"})
             pedals.append({"bar": end_bar["no"], "ratio": round(max(0, min(0.999, r1)), 4), "type": "up"})
         dashed = [a for a in atoms if a["op"] in ("S", "s") and a["nc"] == 0 and a["nl"] == 1
