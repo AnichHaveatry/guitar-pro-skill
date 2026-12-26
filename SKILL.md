@@ -90,7 +90,8 @@ State this to the user if the source file used RSE/audio.
 - MIDI: not imported directly. Convert MIDI → MusicXML first (music21 or MuseScore), then compile.
 - Images / PDF: not automated in this MVP. Read the source visually, transcribe into a structured
   text first, then IR/alphaTex and compile; follow `references/pdf-transcription.md` (tick-total
-  assertions, independent cross-check, magnified bar crops).
+  assertions, independent cross-check, magnified bar crops). OMR packages are only rough drafts
+  (see the OMR note there: the one TAB-capable option is ≈ 59% accurate).
 - Placing transcribed notes on the fretboard (guitar melody, single line, or any guitar staff →
   TAB): choose `string`/`fret` with `references/fretboard-fingering.md` — check the clef/octave
   first (a treble‑8va clef can push the melody beyond the guitar: ask the user instead of

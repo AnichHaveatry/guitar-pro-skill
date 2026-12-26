@@ -5,6 +5,15 @@ losing hours to silent errors. Applies to piano / solo / ensemble sheet music. O
 available) give a rough first pass at best — treat the transcription as a real transcription that
 must be verified, not a conversion.
 
+## OMR tools (checked 2026-12)
+
+- `score-reader` (PyPI, Apache-2.0, GitHub Luckolite/Score-Reader) is the one OMR package found
+  that reads guitar **tablature** (6/7-string TAB) as well as staff notation, but its public
+  piano-scan benchmark is only ≈ 59% full-pitch F1 (v0.2.5): use it as a rough first draft or
+  cross-check, never as the transcription.
+- Audiveris and oemer do not recognise tablature; numbered notation (jianpu) has no mature OMR.
+- No OMR is bundled with this skill; the visual transcription workflow below is the supported path.
+
 ## Before starting: scope and feasibility
 
 1. Check the source: page count, image resolution, bars per page, staves per system, whether it
