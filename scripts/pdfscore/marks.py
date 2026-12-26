@@ -105,6 +105,16 @@ def _double_bars(model, page_data):
     return sorted(found)
 
 
+def _has_end_hook(atoms, line, space):
+    # A pedal that actually releases at the end of its line has a short vertical hook there; a line
+    # that stops flush at the system edge without one carries the pedal on into the next line.
+    return any(atom["op"] in ("B", "S", "s", "b") and atom["nc"] == 0 and atom["nl"] == 1
+               and abs(atom["nx"] - line["xx"]) <= space * 0.15 and _w(atom) < space * 0.3
+               and space * 0.6 <= _h(atom) <= space * 2
+               and line["ny"] - space * 0.3 <= atom["xy"] <= line["ny"] + space * 0.3
+               for atom in atoms)
+
+
 def _next_event_index(bar, staff, x, space):
     # Marks that sit to the left of a beat (arpeggio, dynamics) belong to the first event at/right of them.
     for i, event in enumerate(bar["staff"][staff]):
@@ -151,6 +161,7 @@ def _tick_up(anchors, x, space):
 def extract_marks(model, page_data, rulebook):
     warnings = []
     dynamics, hairpins, ottavas, arpeggios, pedals, tempos, dims = [], [], [], [], [], [], []
+    pedal_carry = None
     for page in page_data:
         atoms, systems = page["atoms"], page["systems"]
         space = staff_space_for_page([s for sys in systems for s in (sys["top"], sys["bot"])])
@@ -276,6 +287,7 @@ def extract_marks(model, page_data, rulebook):
                     pedal_lines.append((si, atom))
                     break
         seen_pedal_lines = set()
+        pedal_lines.sort(key=lambda item: (item[0], item[1]["nx"]))
         for si, line in pedal_lines:
             key = (page["number"], si, round(line["nx"]), round(line["xx"]), round(line["ny"]))
             if key in seen_pedal_lines:
@@ -289,7 +301,8 @@ def extract_marks(model, page_data, rulebook):
                 down_x = pedal_text["nx"]
             else:
                 down_x = line["nx"]
-                warnings.append(f"page {page['number'] + 1} system {si + 1}: pedal line has no Ped. text; using line start")
+                if pedal_carry is None:
+                    warnings.append(f"page {page['number'] + 1} system {si + 1}: pedal line has no Ped. text; using line start")
             start_bar = _nearest_bar(model, page["number"], si, down_x, space, slack=0.2)
             end_bar = _nearest_bar(model, page["number"], si, line["xx"], space, slack=0.2)
             if not start_bar or not end_bar:
@@ -300,8 +313,14 @@ def extract_marks(model, page_data, rulebook):
             t1 = _tick_up(_bar_anchors(end_bar, space), line["xx"], space)
             r0 = t0 / total0
             r1 = min((total1 if t1 is None else t1) / total1, 0.999)
-            pedals.append({"bar": start_bar["no"], "ratio": round(max(0, min(0.999, r0)), 4), "type": "down"})
-            pedals.append({"bar": end_bar["no"], "ratio": round(max(0, min(0.999, r1)), 4), "type": "up"})
+            if pedal_carry is None:
+                pedal_carry = {"bar": start_bar["no"], "ratio": round(max(0, min(0.999, r0)), 4), "type": "down"}
+            # A line that reaches the system edge without a release hook holds the pedal into the
+            # next line: its (parenthesized) Ped. text is a reminder, not a new press.
+            if _has_end_hook(atoms, line, space):
+                pedals.append(pedal_carry)
+                pedals.append({"bar": end_bar["no"], "ratio": round(max(0, min(0.999, r1)), 4), "type": "up"})
+                pedal_carry = None
         dashed = [a for a in atoms if a["op"] in ("S", "s") and a["nc"] == 0 and a["nl"] == 1
                   and abs(_h(a)) < 1 and 6 * space <= _w(a) <= 100 * space and a.get("dash", "").startswith("[15")]
         for line in dashed:
@@ -341,6 +360,8 @@ def extract_marks(model, page_data, rulebook):
             bar = _nearest_bar(model, page["number"], system, atom["nx"], space, slack=1.6)
             if bar:
                 tempos.append({"bar": bar["no"], "bpm": int(text), "x": atom["nx"]})
+    if pedal_carry is not None:
+        warnings.append(f"pedal line at the end of the score has no release hook; held from bar {pedal_carry['bar']}")
     merge_pedal_changes(pedals)
     double_bars = _double_bars(model, page_data)
     if double_bars:

@@ -101,6 +101,10 @@ Resolve in this order:
   between. Short spans are real too: a pedal may last a single beat or less, with a drawn line
   under one staff space long (and a parenthesized `(Ped.)` may start just right of its line's left
   end), so find pedal lines by the `Ped.` text beside them, not by a minimum line length.
+  A line that runs flush to the system edge with no release hook holds the pedal into the next
+  line; the parenthesized `(Ped.)` there is a reminder of the held pedal, not a new press — one
+  pedal from the first press to the later release hook (markers sit in the bars where the press
+  and the release happen).
 - **Arpeggio direction** is the side of the arrowhead relative to the arpeggio's wavy body
   (`arpeggio` + `arpeggio_body` rules). GPIF names the low-to-high roll `Down`, so the builder
   inverts the printed direction; do not "fix" that back.

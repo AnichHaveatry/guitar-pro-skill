@@ -197,6 +197,11 @@ that bar (not on the beat):
   (the start of the next beat after the last note under the line, or `~0.999` at a bar end);
   unlike the text, the printed glyph x of the start is not the ratio itself — map both x positions
   to beat ticks with the notehead anchors of the bar's staves.
+- **Pedal held across bars / lines**: a release marker is the end of the pedal — write Down in the
+  bar of the press and Up in the bar of the release (e.g. Down `0` in bar 3, Up `0.999` in bar 4
+  for one pedal spanning two bars); the reader fills the bars in between with Hold markers. A
+  printed `(Ped.)` in parentheses at the start of a line means the pedal from the previous line
+  is still held; it is not a new press.
 - **Whole-bar pedals**: GP draws the pedal line from the Down marker position, so a source that
   prints one `Ped. ───┐` per bar covering the whole bar must be written as Down at ratio `0`
   and Up at `~0.999` for each covered bar. The `Ped.` word sits right of the clef/key/time
