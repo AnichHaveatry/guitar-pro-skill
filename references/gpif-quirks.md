@@ -47,6 +47,8 @@ program 0, track name e.g. `Piano`. GP still stores every staff as if it had str
   - `<MidiConnection><Port>0</Port><PrimaryChannel>0</PrimaryChannel><SecondaryChannel>1</SecondaryChannel>…` (GP's piano track uses Port 0)
   - `<AudioEngineState>RSE</AudioEngineState>` (GP-native files are RSE; alphaTab's MIDI shows 音源=MIDI)
   - `<MasterTrack><RSE><Master>…</Master></RSE>` (M06_DynamicAnalogDynamic / M03_StudioReverbRoomStudioA / M08_GraphicEQ10Band / I01_VolumeAndPan)
+  - Track head: `Name`/`ShortName`/`Color` = `Acoustic Piano` / `pno.` / `234 188 124`; **no `<AutoBrush/>` and no `<UseOneChannelPerString/>`** (alphaTab writes both for every track — they are stringed-instrument defaults; with them GP's RSE played the piano notes as unpitched percussion). `FretCount` is `<Number>24</Number>` (alphaTab writes `<Fret>24</Fret>`).
+  All of this is now done by `postProcessPianoGpif` + `applyGpRsePatch`; with the GP-native track skeleton the RSE playback was confirmed correct in GP 8.
   GP-saved child order: `Track = Name…, Transpose, RSE, ForcedSound, Sounds, MidiConnection,
   PlaybackState, AudioEngineState, Lyrics, Staves, Automations`; `MasterTrack = Tracks, Automations, RSE`.
   Call `applyGpRsePatch(gpifXml)` (from `scripts/gp_lib.mjs`, right after `postProcessPianoGpif`): it

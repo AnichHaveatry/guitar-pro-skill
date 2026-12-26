@@ -686,6 +686,9 @@ export function postProcessPianoGpif(gpifXml, tunings = PIANO_STAFF_TUNINGS) {
   }));
   gpifXml = gpifXml.replace(/<Property name="String"><String>-?\d+<\/String><\/Property>/g, '');
   gpifXml = gpifXml.replace(/<Property name="Fret"><Fret>-?\d+<\/Fret><\/Property>/g, '');
+  // GP's own files write FretCount as <Number>, alphaTab exporter writes <Fret>
+  gpifXml = gpifXml.replace(/<Property name="FretCount"><Fret>24<\/Fret><\/Property>/g,
+    '<Property name="FretCount"><Number>24</Number></Property>');
   let notes = 0;
   gpifXml = gpifXml.replace(/<Note id="(\d+)"><Properties>([\s\S]*?)<Property name="Midi"><Number>(\d+)<\/Number><\/Property>([\s\S]*?)<\/Properties>/g, (m, id, pre, midi, post) => {
     const v = Number(midi);
@@ -793,6 +796,9 @@ export function applyGpRsePatch(gpifXml, patch = PIANO_RSE_PATCH) {
   xml = xml.replace(/<AudioEngineState>[^<]*<\/AudioEngineState>/, '<AudioEngineState>RSE</AudioEngineState>');
   // 6) MIDI connection block as in GP's piano template (Port 0, channels 0/1)
   if (patch.midiConnection) xml = xml.replace(/<MidiConnection>[\s\S]*?<\/MidiConnection>/, () => patch.midiConnection);
+  // 7) GP's own piano track carries none of alphaTab's stringed-instrument defaults
+  //    (AutoBrush / UseOneChannelPerString); drop them so the track matches a GP-created piano track
+  xml = xml.replace(/<AutoBrush\s*\/>/, '').replace(/<UseOneChannelPerString\s*\/>/, '');
   return { gpifXml: xml, patched: true };
 }
 

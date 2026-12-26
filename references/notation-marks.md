@@ -47,6 +47,10 @@ guitar tracks.
   beat from the mark onwards (both staves, across barlines) until the next dynamic mark,
   otherwise GP shows/plays `mf` on the very next beat. GP displays a dynamic glyph where the
   value changes (a re-printed same-value mark in the source does not show again).
+- **Per staff**: GP renders a dynamic on every staff whose beats carry the value. Put the
+  values only on the staff where the source prints the mark (a piano `p` printed once for the
+  upper staff → set only the treble-staff beats; leave the lower staff at the `MF` default so
+  no extra dynamic appears there).
 - GP draws the dynamic under the staff of the beat it is attached to (attach to the upper
   staff for piano unless the source clearly places it with the lower staff).
 
@@ -175,6 +179,12 @@ that bar (not on the beat):
   the writer ignores them.
 - “Ped.” text in a printed score corresponds to the Down marker position; the line's end tick
   to the Up marker (often just before/at the barline, possibly in the next bar).
+- **Whole-bar pedals**: GP draws the pedal line from the Down marker position, so a source that
+  prints one `Ped. ───┐` per bar covering the whole bar must be written as Down at ratio `0`
+  and Up at `~0.999` for each covered bar. Do not use the printed glyph x-offset directly: the
+  `Ped.` word sits right of the clef/key/time margin (≈ 0.1–0.4 of the bar width), which makes
+  GP show the pedal starting mid-bar. Determine the covered bars from the pedal span's x-range
+  overlap with the bars instead.
 
 ## Tempo and tempo changes
 
