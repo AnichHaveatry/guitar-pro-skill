@@ -69,7 +69,8 @@ score.finish(settings);   // required before exporting
 let bytes = new alphaTab.exporter.Gp7Exporter().export(score, settings);
 const { entries, gpifName, gpifXml } = readGpContainer(bytes);
 // Turn alphaTab's raw export into Guitar Pro's native piano layout: staff tunings (guitar / 5-string bass)
-// stay in the GPIF, notes carry Octave/Tone/Midi with no String/Fret.
+// stay in the GPIF, notes carry ConcertPitch/Fret/Midi/String/TransposedPitch with String/Fret recomputed
+// from Midi (Guitar Pro's MIDI playback derives pitch from that position).
 const pp = postProcessPianoGpif(gpifXml);
 entries[gpifName] = strToU8(pp.gpifXml);
 bytes = writeGpContainer(entries);

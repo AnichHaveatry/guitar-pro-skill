@@ -106,16 +106,20 @@ layout and why the `Tuning` property must never be removed.
    `note.octave = floor(midi/12)`, `note.tone = midi%12`), call `score.finish(settings)`, export
    with `Gp7Exporter`, then run `postProcessPianoGpif(gpifXml)` **and** `applyGpRsePatch(gpifXml)`
    from `scripts/gp_lib.mjs` on the `Content/score.gpif` entry and repack the container
-   (`examples/piano_gp_example.mjs` is a small working demo). Also read
+   (`examples/piano_gp_example.mjs` is a small working demo). `postProcessPianoGpif` also writes a
+   `String`/`Fret` position on every note (from `Midi` + the staff tuning); Guitar Pro's MIDI
+   engine derives pitch from that position and plays nothing without it. Also read
    `references/notation-marks.md` for dynamics, accents, staccato, hairpins, 8va, fermatas,
    sustain pedal, tempo / clef / key / time changes (GPIF snippets + alphaTab API).
 2. Verify with `gp_verify out.gp` (and `gp_read --json` → `--expect` for a round-trip check).
    Non-stringed notes appear in the IR as `{"midi": …}`.
 3. **Play-test in Guitar Pro is the real acceptance test** and cannot be done locally: have the
-   user open and play the file early (ideally a tiny sample before a long transcription). A
-   piano file with the tuning property stripped shows all-C tuning in GP and will not play.
-   Without `applyGpRsePatch` (alphaTab's `Sounds/Path = Midi/0`, no MasterTrack RSE) GP 8 opens
-   the score but plays **no sound** for the piano track; report that to the user early.
+   user open and play the file early (ideally a tiny sample before a long transcription), **in
+   both RSE and MIDI sound sources**. A piano file with the tuning property stripped shows all-C
+   tuning in GP and will not play. Without `applyGpRsePatch` (alphaTab's `Sounds/Path = Midi/0`,
+   no MasterTrack RSE) GP 8 opens the score but plays **no sound** for the piano track; without the
+   `String`/`Fret` position on the notes the RSE source plays but MIDI mode is silent. Report that
+   to the user early.
 
 ## Working method (large jobs)
 

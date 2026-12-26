@@ -20,17 +20,30 @@ program 0, track name e.g. `Piano`. GP still stores every staff as if it had str
   - plus `FretCount` → `<Number>24</Number>` and `<Name><![CDATA[Standard]]></Name>` inside Properties.
   **Never delete the `Tuning` property.** Without it Guitar Pro falls back to an all-C tuning
   (every string C) and pitch mapping / playback breaks even though the notation still looks right.
-- **Non-stringed notes carry no `String`/`Fret`.** Under `Note/Properties` GP writes
-  `ConcertPitch`, `TransposedPitch`, `Octave` (`<Number>`), `Tone` (`<Step>`) and `Midi` (`<Number>`).
-  Pitch is `octave * 12 + tone` (MIDI note number, C4 = 60). Sounding pitch = that value.
+- **Piano notes need a `String`/`Fret` position consistent with the staff tuning — GP's MIDI engine
+  plays nothing without it.** GP 8.1.2 derives a note's playback pitch from its string/fret
+  position: `tuning[String] + Fret` (GPIF `String` is 0-based from the lowest string of that
+  staff's `Tuning`). A note whose `Fret` is missing / `-2147483648` (INT_MIN) is **silent in MIDI
+  mode**, while RSE still plays it correctly from the pitch (verified: same file plays in RSE,
+  silent in MIDI; filling in `String`+`Fret` makes every note sound in MIDI). Under
+  `Note/Properties` GP then stores `ConcertPitch`, `Fret`, `Midi`, `String` and `TransposedPitch`
+  (no `Octave`/`Tone` — GP's own re-save drops those). Assign each note the lowest possible fret:
+  pick the highest string whose tuning ≤ the Midi number, `Fret = Midi − tuning[String]`. Fret may
+  exceed `FretCount` (24): GP accepts and plays it (verified up to MIDI 127 = G9; the tablature
+  editor lets you type frets up to 63 on the 1st string / 87 on the 6th). `Midi` stays the
+  authoritative sounding pitch; `TransposedPitch` stays the printed pitch (see 8va below).
 - **alphaTab's raw `Gp7Exporter` output is not a valid piano GPIF.** It fabricates `Tuning` for
   non-stringed staves (staff 0 → standard guitar, staff 1 → 5-string bass) but labels both
   `Instrument` as `Bass`, leaves `PartialCapoStringFlags` empty, and (because `score.finish()`
-  assigns a fingering) writes bogus `String`/`Fret` pairs on the notes without `Octave`/`Tone`.
-  Fix the GPIF with `postProcessPianoGpif(gpifXml)` from `scripts/gp_lib.mjs` (rewrites the two
-  staff tunings to the GP-native form above, strips `String`/`Fret`, inserts `Octave`/`Tone`).
+  assigns a fingering) writes unrelated `String`/`Fret` pairs on the notes (not matching the
+  Midi number). Fix the GPIF with `postProcessPianoGpif(gpifXml)` from `scripts/gp_lib.mjs`
+  (rewrites the two staff tunings to the GP-native form above, recomputes `String`/`Fret` per note
+  from `Midi` and the tuning of the staff the note sits on, and rewrites the note properties to
+  the GP-native `ConcertPitch, Fret, Midi, String, TransposedPitch`).
 - **IR representation**: a non-stringed note has only `midi` (no `string`/`fret`), e.g. `{"midi": 79}`.
-  `gp_read`, `gp_verify`, `validateIr`, `structuralCheck` accept such notes and skip the
+  `gp_read` treats a track as non-stringed when its MIDI program is outside the GM guitar/bass
+  families (24–39) and ignores the `String`/`Fret` properties such a file carries. `gp_read`,
+  `gp_verify`, `validateIr`, `structuralCheck` accept non-stringed notes and skip the
   string/fret/tuning consistency checks for them. `gp_compile` (alphaTex path) is stringed-only —
   build piano scores with the alphaTab model + `postProcessPianoGpif`, not with `gp_compile`.
 - **Sound / engine — alphaTab's output does NOT play in Guitar Pro 8; copy GP's own piano track.**
@@ -38,7 +51,9 @@ program 0, track name e.g. `Piano`. GP still stores every staff as if it had str
   and a bare `<RSE><ChannelStrip …/></RSE>` (no `<Sounds>` inside the Track before `<MidiConnection>`).
   Guitar Pro opens such a file but the piano track makes **no sound at all**. Patching in RSE blocks
   taken from a GP-*re-saved* alphaTab file (Sound Name `Track_0_Initial`, DSPParam automations,
-  reverb effect) made sound appear but **percussion-like / unpitched**. The reference is a
+  reverb effect) made sound appear but **percussion-like / unpitched** (also: alphaTab's
+  `<AutoBrush/>` and `<UseOneChannelPerString/>` track flags make GP treat the piano as a stringed
+  instrument in RSE). The reference is a
   GP-*created* Acoustic Piano score (GP 8: new score → Acoustic Piano track, saved by GP) — copy its
   blocks verbatim:
   - Track: `<RSE><ChannelStrip version="E56"><Parameters>0.5 0.5 0.5 0.5 0.5 0.5 0.5 0.5 0.5 1 0.5 0.5 0.795 0.5 0.5 0.5</Parameters></ChannelStrip></RSE>` (no DSPParam automations)
@@ -48,7 +63,7 @@ program 0, track name e.g. `Piano`. GP still stores every staff as if it had str
   - `<AudioEngineState>RSE</AudioEngineState>` (GP-native files are RSE; alphaTab's MIDI shows 音源=MIDI)
   - `<MasterTrack><RSE><Master>…</Master></RSE>` (M06_DynamicAnalogDynamic / M03_StudioReverbRoomStudioA / M08_GraphicEQ10Band / I01_VolumeAndPan)
   - Track head: `Name`/`ShortName`/`Color` = `Acoustic Piano` / `pno.` / `234 188 124`; **no `<AutoBrush/>` and no `<UseOneChannelPerString/>`** (alphaTab writes both for every track — they are stringed-instrument defaults; with them GP's RSE played the piano notes as unpitched percussion). `FretCount` is `<Number>24</Number>` (alphaTab writes `<Fret>24</Fret>`).
-  All of this is now done by `postProcessPianoGpif` + `applyGpRsePatch`; with the GP-native track skeleton the RSE playback was confirmed correct in GP 8.
+  All of this is now done by `postProcessPianoGpif` + `applyGpRsePatch`; with the GP-native track skeleton the RSE playback was confirmed correct in GP 8. Playback in **MIDI** mode is a separate requirement: the notes also need the `String`/`Fret` position described above, or MIDI stays silent even when RSE is correct (switching the sound source in GP only changes `<AudioEngineState>`).
   GP-saved child order: `Track = Name…, Transpose, RSE, ForcedSound, Sounds, MidiConnection,
   PlaybackState, AudioEngineState, Lyrics, Staves, Automations`; `MasterTrack = Tracks, Automations, RSE`.
   Call `applyGpRsePatch(gpifXml)` (from `scripts/gp_lib.mjs`, right after `postProcessPianoGpif`): it
@@ -111,9 +126,11 @@ program 0, track name e.g. `Piano`. GP still stores every staff as if it had str
   round-trip event diff or the structural checks — verify the lower staff separately (e.g.
   XML-level assertions on tick sums per bar, or a temporary single-staff build).
 - Beat/note `<Properties>` naming differences: GP re-saves add `TransposedPitchStemOrientation`
-  on beats, `PrimaryPickupVolume`/`PrimaryPickupTone` beat properties and
-  `String`/`Fret = -2147483648` on non-stringed notes; alphaTab emits empty `<Properties/>` and
-  `<XProperties/>`. Harmless both ways as far as observed.
+  on beats and `PrimaryPickupVolume`/`PrimaryPickupTone` beat properties; alphaTab emits empty
+  `<Properties/>` and `<XProperties/>`. For piano notes GP's re-save drops `Octave`/`Tone`, and if
+  a note had no `String`/`Fret` GP adds a guessed `String` but leaves `Fret = -2147483648`
+  (INT_MIN) — which is what keeps such a file silent in MIDI mode (see above). Never rely on GP to
+  fill in the fret position.
 
 ## Technique encodings that round-trip exactly (alphaTab 1.9.0 ↔ GP 8)
 

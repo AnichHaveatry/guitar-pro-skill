@@ -51,6 +51,11 @@ guitar tracks.
   values only on the staff where the source prints the mark (a piano `p` printed once for the
   upper staff → set only the treble-staff beats; leave the lower staff at the `MF` default so
   no extra dynamic appears there).
+- **`FP` does not survive Guitar Pro 8.1.2**: alphaTab accepts `DynamicValue.FP` / GPIF
+  `<Dynamic>FP</Dynamic>`, but when GP opened such a file and re-saved it, all `FP` beats came back
+  as `MF` (58 beats in one score). Do not rely on `fp` round-tripping through GP; verify in GP and
+  tell the user if the source needs an `fp` (alternatives: an `f` with an accent, or a short
+  `f`→`p` hairpin — decide together with the user).
 - GP draws the dynamic under the staff of the beat it is attached to (attach to the upper
   staff for piano unless the source clearly places it with the lower staff).
 
@@ -253,7 +258,9 @@ Menus are localised (Chinese UI): 文件 编辑 音轨 小节 音符 音效 区�
   after `<Rhythm>`, plus `<Properties><Property name="PrimaryPickupVolume"><Float>0.5</Float>` /
   `PrimaryPickupTone` (0.5) — alphaTab doesn't write them.
 - `Note` (non-stringed): GP adds `<Property name="String">` and
-  `<Property name="Fret"><Fret>-2147483648</Fret></Property>` (INT_MIN = “no fret”).
+  `<Property name="Fret"><Fret>-2147483648</Fret></Property>` (INT_MIN = “no fret”) when the file's
+  note had none, and drops `Octave`/`Tone`. It does **not** compute the fret position — a piano
+  note left with `Fret = -2147483648` is silent in MIDI mode (see `gpif-quirks.md`).
 - `MasterBar`: `<Fermatas>` before `<Bars>`; `Bar`: `<Clef>` before `<Voices>`.
 - Identical beats/notes/rhythms/voices are **pooled**: e.g. `<Voice><Beats>0 1 0 2</Beats>` —
   don't diff GP-saved files by id.

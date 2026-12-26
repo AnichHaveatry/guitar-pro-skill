@@ -193,6 +193,7 @@ export function irFromGpif(xml) {
       const bar = { time, key };
       if (tripletFeelRaw && tripletFeelRaw !== 'None') bar.tripletFeel = lowerFirst(tripletFeelRaw);
       if (simile && simile !== 'none') bar.simile = simile;
+      const stringed = tr.program >= 24 && tr.program <= 39; // GM guitar + bass families; anything else (piano, organ, strings…) is non-stringed in GP
       bar.voices = [];
       const voiceIds = barEl ? (elText(barEl, 'Voices') ?? '').split(/\s+/).filter((v) => v && v !== '-1') : [];
       for (const vid of voiceIds) {
@@ -201,7 +202,7 @@ export function irFromGpif(xml) {
         const vBeats = [];
         for (const bid of (elText(vEl, 'Beats') ?? '').split(/\s+/).filter(Boolean)) {
           const bEl = beats[bid];
-          if (bEl) vBeats.push(beatFromGpif(bEl, { rhythms, notes, nStrings }));
+          if (bEl) vBeats.push(beatFromGpif(bEl, { rhythms, notes, nStrings, stringed }));
         }
         if (vBeats.length) bar.voices.push(vBeats);
       }
@@ -211,7 +212,7 @@ export function irFromGpif(xml) {
   return { format: IR_FORMAT, ...meta, tempo, tracks };
 }
 
-function beatFromGpif(bEl, { rhythms, notes, nStrings }) {
+function beatFromGpif(bEl, { rhythms, notes, nStrings, stringed = true }) {
   const rhythmRef = el(bEl, 'Rhythm')?.getAttribute('ref');
   const rEl = rhythms[rhythmRef];
   const duration = rEl ? (GP_NOTE_VALUE[elText(rEl, 'NoteValue')] ?? String(elText(rEl, 'NoteValue')).toLowerCase()) : 'quarter';
@@ -245,19 +246,20 @@ function beatFromGpif(bEl, { rhythms, notes, nStrings }) {
   beat.notes = [];
   for (const nid of (elText(bEl, 'Notes') ?? '').split(/\s+/).filter(Boolean)) {
     const nEl = notes[nid];
-    if (nEl) beat.notes.push(noteFromGpif(nEl, nStrings));
+    if (nEl) beat.notes.push(noteFromGpif(nEl, nStrings, stringed));
   }
   return beat;
 }
 
-function noteFromGpif(nEl, nStrings) {
+function noteFromGpif(nEl, nStrings, stringed = true) {
   const P = propMap(nEl);
   let note;
-  if (P.String) {
+  if (P.String && stringed) {
     note = { string: nStrings - pnum(P.String, 5), fret: pnum(P.Fret, 0), midi: pnum(P.Midi, 0) };
   } else {
-    // non-stringed (piano / pitched) note: GP stores Octave + Tone (MIDI note = octave*12 + tone) and no String/Fret
-    const midi = P.Octave && P.Tone ? pnum(P.Octave, 0) * 12 + pnum(P.Tone, 0) : pnum(P.Midi, 0);
+    // non-stringed (piano / pitched) note. GP still writes String/Fret position properties on piano
+    // notes (its MIDI engine needs them), but the pitch is the Midi number, not string/fret.
+    const midi = P.Midi ? pnum(P.Midi, 0) : P.Octave && P.Tone ? pnum(P.Octave, 0) * 12 + pnum(P.Tone, 0) : 0;
     note = { midi };
   }
   const marks = {};
@@ -662,9 +664,13 @@ export function postProcessGpif(gpifXml, ir = null) {
 
 // Guitar Pro's own piano template keeps the track as a "stringed" staff model whose two staves carry the
 // default tunings of the instruments GP borrows for pitch layout: treble staff = standard 6-string guitar
-// tuning, bass staff = 5-string bass tuning. The notes themselves are non-stringed (Octave/Tone/Midi, no
-// String/Fret). alphaTab's Gp7Exporter writes those tunings but labels both staves "Bass" and assigns
-// String/Fret to the notes; this helper rewrites the GPIF to the native layout.
+// tuning, bass staff = 5-string bass tuning. Guitar Pro's MIDI engine derives a note's playback pitch
+// from its string/fret position (tuning[string] + fret): a note whose Fret is unset (INT_MIN) is silent
+// in MIDI mode even though RSE plays it (GP 8.1.2, verified). So every piano note must carry a String/Fret
+// pair consistent with the tuning of the staff it sits on; GP's own re-save writes the same properties
+// (ConcertPitch, Fret, Midi, String, TransposedPitch; no Octave/Tone). alphaTab's Gp7Exporter writes
+// those tunings but labels both staves "Bass" and assigns unrelated String/Fret pairs to the notes;
+// this helper rewrites the GPIF to the GP-native layout and recomputes String/Fret from Midi.
 // Without the Tuning property Guitar Pro falls back to an all-C tuning and pitch mapping / playback breaks.
 export const PIANO_STAFF_TUNINGS = [
   { pitches: '40 45 50 55 59 64', instrument: 'Guitar', bits: '000000' },
@@ -689,11 +695,53 @@ export function postProcessPianoGpif(gpifXml, tunings = PIANO_STAFF_TUNINGS) {
   // GP's own files write FretCount as <Number>, alphaTab exporter writes <Fret>
   gpifXml = gpifXml.replace(/<Property name="FretCount"><Fret>24<\/Fret><\/Property>/g,
     '<Property name="FretCount"><Number>24</Number></Property>');
+  // Recompute String/Fret per note from its Midi number and the tuning of the staff it sits on
+  // (lowest possible fret; the fret may exceed FretCount — GP accepts that, verified up to MIDI 127).
+  const pitches = tunings.map((t) => t.pitches.split(/\s+/).map(Number));
+  const bar2staff = new Map();
+  const mb = /<MasterBars>([\s\S]*?)<\/MasterBars>/.exec(gpifXml);
+  if (mb) {
+    for (const m of mb[1].matchAll(/<Bars>([^<]+)<\/Bars>/g)) {
+      const ids = m[1].trim().split(/\s+/);
+      bar2staff.set(ids[0], 0);
+      if (ids.length > 1) bar2staff.set(ids[1], 1);
+    }
+  }
+  const voiceBeats = new Map();
+  for (const m of gpifXml.matchAll(/<Voice id="(\d+)">\s*<Beats>([^<]*)<\/Beats>\s*<\/Voice>/g)) voiceBeats.set(m[1], m[2].trim().split(/\s+/));
+  const beatNotes = new Map();
+  for (const m of gpifXml.matchAll(/<Beat id="(\d+)">([\s\S]*?)<\/Beat>/g)) {
+    const n = /<Notes>([^<]*)<\/Notes>/.exec(m[2]);
+    beatNotes.set(m[1], n ? n[1].trim().split(/\s+/) : []);
+  }
+  const noteStaff = new Map();
+  for (const m of gpifXml.matchAll(/<Bar id="(\d+)">([\s\S]*?)<\/Bar>/g)) {
+    const vs = /<Voices>([^<]+)<\/Voices>/.exec(m[2]);
+    if (!vs) continue;
+    const staff = bar2staff.get(m[1]) ?? 0;
+    for (const vid of vs[1].trim().split(/\s+/)) {
+      if (vid === '-1') continue;
+      for (const bid of voiceBeats.get(vid) ?? []) for (const nid of beatNotes.get(bid) ?? []) noteStaff.set(nid, staff);
+    }
+  }
   let notes = 0;
-  gpifXml = gpifXml.replace(/<Note id="(\d+)"><Properties>([\s\S]*?)<Property name="Midi"><Number>(\d+)<\/Number><\/Property>([\s\S]*?)<\/Properties>/g, (m, id, pre, midi, post) => {
-    const v = Number(midi);
+  gpifXml = gpifXml.replace(/<Note id="(\d+)">([\s\S]*?)<\/Note>/g, (whole, id, body) => {
+    const pm = /<Properties>([\s\S]*?)<\/Properties>/.exec(body);
+    if (!pm) return whole;
+    const props = pm[1];
+    const midiM = /<Property name="Midi">\s*<Number>(\d+)<\/Number>/.exec(props);
+    const cp = /<Property name="ConcertPitch">[\s\S]*?<\/Pitch><\/Property>/.exec(props);
+    const tp = /<Property name="TransposedPitch">[\s\S]*?<\/Pitch><\/Property>/.exec(props);
+    if (!midiM || !cp || !tp) return whole;
+    const midi = Number(midiM[1]);
+    const tuning = pitches[noteStaff.get(id) ?? 0] ?? pitches[0];
+    let s = 0, f = midi - tuning[0];
+    for (let i = tuning.length - 1; i >= 0; i--) if (tuning[i] <= midi) { s = i; f = midi - tuning[i]; break; }
+    let extra = props;
+    for (const re of [/<Property name="ConcertPitch">[\s\S]*?<\/Pitch><\/Property>/, /<Property name="TransposedPitch">[\s\S]*?<\/Pitch><\/Property>/, /<Property name="Midi">[\s\S]*?<\/Number><\/Property>/, /<Property name="Octave">[\s\S]*?<\/Number><\/Property>/, /<Property name="Tone">[\s\S]*?<\/Step><\/Property>/]) extra = extra.replace(re, '');
     notes++;
-    return `<Note id="${id}"><Properties>${pre}<Property name="Octave"><Number>${Math.floor(v / 12)}</Number></Property><Property name="Tone"><Step>${v % 12}</Step></Property><Property name="Midi"><Number>${v}</Number></Property>${post}</Properties>`;
+    const newProps = `${cp[0]}<Property name="Fret"><Fret>${f}</Fret></Property><Property name="Midi"><Number>${midi}</Number></Property><Property name="String"><String>${s}</String></Property>${tp[0]}${extra}`;
+    return `<Note id="${id}">${body.replace(pm[0], `<Properties>${newProps}</Properties>`)}</Note>`;
   });
   // Key spelling: GP's own files write <TransposeAs>Flats|Sharps</TransposeAs> inside every MasterBar
   // <Key>; alphaTab always writes <Sharps>Sharps</Sharps> regardless of the key signature. Use flats
