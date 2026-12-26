@@ -33,26 +33,26 @@ program 0, track name e.g. `Piano`. GP still stores every staff as if it had str
   `gp_read`, `gp_verify`, `validateIr`, `structuralCheck` accept such notes and skip the
   string/fret/tuning consistency checks for them. `gp_compile` (alphaTex path) is stringed-only —
   build piano scores with the alphaTab model + `postProcessPianoGpif`, not with `gp_compile`.
-- **Sound / engine — alphaTab's output does NOT play in Guitar Pro 8.** alphaTab writes
-  `AudioEngineState=MIDI`, `<Sounds><Sound>…<Path>Midi/<program></Path>…</Sound></Sounds>` and a bare
-  `<RSE><ChannelStrip …/></RSE>`, with no `<Sounds>` inside the Track element before `<MidiConnection>`.
-  Guitar Pro opens such a file and shows the notation, but the piano track makes **no sound at all**
-  (reported from a real GP 8 session). A file that GP itself re-saved carries GP's RSE blocks:
-  - Track: `<RSE><ChannelStrip version="E56"><Parameters>…</Parameters><Automations>…DSPParam_11 / DSPParam_12…</Automations></ChannelStrip></RSE>`
-  - Track: `<Sounds><Sound><Name>Track_0_Initial</Name><Label>Track_0_Initial</Label><Path>Orchestra/Keyboard/Acoustic Piano</Path><Role>Factory</Role><MIDI>…<Program>0</Program></MIDI><RSE><SoundbankPatch>German-APiano</SoundbankPatch>…<EffectChain>…</EffectChain></RSE></Sound></Sounds>`
-  - Track `<Automations>`: `<Type>Sound</Type><Value><![CDATA[Orchestra/Keyboard/Acoustic Piano;Track_0_Initial;Factory]]></Value>`
-  - `<MasterTrack><RSE><Master>…</Master></RSE>` (mastering effects M06/I01/…)
+- **Sound / engine — alphaTab's output does NOT play in Guitar Pro 8; copy GP's own piano track.**
+  alphaTab writes `AudioEngineState=MIDI`, `<Sounds><Sound>…<Path>Midi/<program></Path>…</Sound></Sounds>`
+  and a bare `<RSE><ChannelStrip …/></RSE>` (no `<Sounds>` inside the Track before `<MidiConnection>`).
+  Guitar Pro opens such a file but the piano track makes **no sound at all**. Patching in RSE blocks
+  taken from a GP-*re-saved* alphaTab file (Sound Name `Track_0_Initial`, DSPParam automations,
+  reverb effect) made sound appear but **percussion-like / unpitched**. The reference is a
+  GP-*created* Acoustic Piano score (GP 8: new score → Acoustic Piano track, saved by GP) — copy its
+  blocks verbatim:
+  - Track: `<RSE><ChannelStrip version="E56"><Parameters>0.5 0.5 0.5 0.5 0.5 0.5 0.5 0.5 0.5 1 0.5 0.5 0.795 0.5 0.5 0.5</Parameters></ChannelStrip></RSE>` (no DSPParam automations)
+  - Track: `<Sounds><Sound><Name>Acoustic Piano</Name><Label>Acoustic Piano</Label><Path>Orchestra/Keyboard/Acoustic Piano</Path><Role>Factory</Role><MIDI>…<Program>0</Program></MIDI><RSE><SoundbankPatch>German-APiano</SoundbankPatch>…<EffectChain><Effect id="M08_GraphicEQ10Band"><Parameters>1 0 0.75 0.5 …</Parameters></Effect></EffectChain></RSE></Sound></Sounds>` — the Sound `<Name>` is GP's preset name (`Acoustic Piano`), not `Track_0_Initial`
+  - Track `<Automations>`: `<Type>Sound</Type><Value><![CDATA[Orchestra/Keyboard/Acoustic Piano;Acoustic Piano;Factory]]></Value>` (middle token = Sound `<Name>`)
+  - `<MidiConnection><Port>0</Port><PrimaryChannel>0</PrimaryChannel><SecondaryChannel>1</SecondaryChannel>…` (GP's piano track uses Port 0)
+  - `<AudioEngineState>RSE</AudioEngineState>` (GP-native files are RSE; alphaTab's MIDI shows 音源=MIDI)
+  - `<MasterTrack><RSE><Master>…</Master></RSE>` (M06_DynamicAnalogDynamic / M03_StudioReverbRoomStudioA / M08_GraphicEQ10Band / I01_VolumeAndPan)
   GP-saved child order: `Track = Name…, Transpose, RSE, ForcedSound, Sounds, MidiConnection,
   PlaybackState, AudioEngineState, Lyrics, Staves, Automations`; `MasterTrack = Tracks, Automations, RSE`.
-  Call `applyGpRsePatch(gpifXml)` (from `scripts/gp_lib.mjs`, right after `postProcessPianoGpif`) to
-  swap alphaTab's blocks for GP's factory-piano RSE (`PIANO_RSE_PATCH` holds the verbatim blocks
-  copied from a GP 8.1.3 save). Keeps `gp_verify` passing; GP playback itself still needs the user.
-  GP-native files also carry `<AudioEngineState>RSE</AudioEngineState>` (alphaTab writes `MIDI`,
-  which GP's track panel shows as 音源=MIDI and which made **no sound** on a real GP8 setup);
-  `applyGpRsePatch` switches it to `RSE` as well. After the RSE patch, one GP8 session still
-  reported a percussion-like (unpitched) sound when switching the source to RSE by hand —
-  root cause not yet confirmed; check whether `<AudioEngineState>RSE</AudioEngineState>` in the
-  file avoids it.
+  Call `applyGpRsePatch(gpifXml)` (from `scripts/gp_lib.mjs`, right after `postProcessPianoGpif`): it
+  swaps alphaTab's `<Sounds>`/`<RSE>`/`<MidiConnection>`/`<AudioEngineState>` for `PIANO_RSE_PATCH`
+  (verbatim from the GP-created Acoustic Piano file) and the Sound automation value. Keeps
+  `gp_verify` passing; playback in GP itself still needs the user's confirmation.
 - **MasterBar key spelling**: GP native writes
   `<Key><AccidentalCount>N</AccidentalCount><Mode>Major</Mode><TransposeAs>Flats|Sharps</TransposeAs></Key>`
   (`Flats` for negative signatures, `Sharps` for 0/positive). alphaTab always writes

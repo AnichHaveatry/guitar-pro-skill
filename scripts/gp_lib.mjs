@@ -715,31 +715,13 @@ export function postProcessPianoGpif(gpifXml, tunings = PIANO_STAFF_TUNINGS) {
 export const PIANO_RSE_PATCH = {
   trackRse: `<RSE>
 <ChannelStrip version="E56">
-<Parameters>0.5 0.5 0.5 0.5 0.5 0.5 0.5 0.5 0.5 1 0.5 0.5 0.9375 0.5 0.5 0.5</Parameters>
-<Automations>
-<Automation>
-<Type>DSPParam_11</Type>
-<Linear>false</Linear>
-<Bar>0</Bar>
-<Position>0</Position>
-<Visible>true</Visible>
-<Value>0.5</Value>
-</Automation>
-<Automation>
-<Type>DSPParam_12</Type>
-<Linear>false</Linear>
-<Bar>0</Bar>
-<Position>0</Position>
-<Visible>true</Visible>
-<Value>0.9375</Value>
-</Automation>
-</Automations>
+<Parameters>0.5 0.5 0.5 0.5 0.5 0.5 0.5 0.5 0.5 1 0.5 0.5 0.795 0.5 0.5 0.5</Parameters>
 </ChannelStrip>
 </RSE>`,
   trackSounds: `<Sounds>
 <Sound>
-<Name><![CDATA[Track_0_Initial]]></Name>
-<Label><![CDATA[Track_0_Initial]]></Label>
+<Name><![CDATA[Acoustic Piano]]></Name>
+<Label><![CDATA[Acoustic Piano]]></Label>
 <Path>Orchestra/Keyboard/Acoustic Piano</Path>
 <Role>Factory</Role>
 <MIDI>
@@ -758,10 +740,7 @@ export const PIANO_RSE_PATCH = {
 </Pickups>
 <EffectChain>
 <Effect id="M08_GraphicEQ10Band">
-<Parameters>1 0 0.5 0.272727 0.363636 0.484848 0.484848 0.484848 0.484848 0.484848 0.484848 0.484848 0.484848</Parameters>
-</Effect>
-<Effect id="M04_StudioReverbRoomAmbience">
-<Parameters>1 0.30475 0.4 0.5 0.2</Parameters>
+<Parameters>1 0 0.75 0.5 0.5 0.5 0.5 0.5 0.5 0.5 0.5 0.5 0.5</Parameters>
 </Effect>
 </EffectChain>
 </RSE>
@@ -783,28 +762,16 @@ export const PIANO_RSE_PATCH = {
 </Effect>
 <Effect id="I01_VolumeAndPan">
 <Parameters>0.76 0.5</Parameters>
-<Automations>
-<Automation>
-<Type>DSPParam_00</Type>
-<Linear>false</Linear>
-<Bar>0</Bar>
-<Position>0</Position>
-<Visible>true</Visible>
-<Value>0.76</Value>
-</Automation>
-<Automation>
-<Type>DSPParam_01</Type>
-<Linear>false</Linear>
-<Bar>0</Bar>
-<Position>0</Position>
-<Visible>true</Visible>
-<Value>0.5</Value>
-</Automation>
-</Automations>
 </Effect>
 </Master>
 </RSE>`,
-  soundValue: `Orchestra/Keyboard/Acoustic Piano;Track_0_Initial;Factory`,
+  midiConnection: `<MidiConnection>
+<Port>0</Port>
+<PrimaryChannel>0</PrimaryChannel>
+<SecondaryChannel>1</SecondaryChannel>
+<ForeOneChannelPerString>false</ForeOneChannelPerString>
+</MidiConnection>`,
+  soundValue: `Orchestra/Keyboard/Acoustic Piano;Acoustic Piano;Factory`,
 };
 
 export function applyGpRsePatch(gpifXml, patch = PIANO_RSE_PATCH) {
@@ -824,6 +791,8 @@ export function applyGpRsePatch(gpifXml, patch = PIANO_RSE_PATCH) {
   if (mt && !/<RSE>/.test(mt[0])) xml = xml.replace('</MasterTrack>', () => patch.masterRse + '</MasterTrack>');
   // 5) GP-native files run the RSE engine (<AudioEngineState>RSE</AudioEngineState>); alphaTab writes MIDI
   xml = xml.replace(/<AudioEngineState>[^<]*<\/AudioEngineState>/, '<AudioEngineState>RSE</AudioEngineState>');
+  // 6) MIDI connection block as in GP's piano template (Port 0, channels 0/1)
+  if (patch.midiConnection) xml = xml.replace(/<MidiConnection>[\s\S]*?<\/MidiConnection>/, () => patch.midiConnection);
   return { gpifXml: xml, patched: true };
 }
 

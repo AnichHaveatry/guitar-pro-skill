@@ -110,7 +110,8 @@ signal. Useful detectors (op = PDF path operator: `f` filled, `S`/`s`/`B` stroke
 | half / whole rest block | 1.0–1.5·S × 0.38–0.68·S, nl ≥ 3 (its y vs the staff tells which) |
 | augmentation dot | round, 9.5–14 square. Assign to the nearest chord member to its RIGHT (4 < dx < 75, \|dy\| < 20, nearest member; a member accepts a 2nd dot only at the same y and x-adjacent (+13) → double dot) |
 | staccato dot | same round glyph but ABOVE/BELOW a head (\|dx to head centre\| < 16, gap 0–32). Never the same as an augmentation dot |
-| accidental | 0.7–1.15·S × 2.2–2.85·S; nl ≥ 8 → sharp, nl ≤ 5 → flat, else natural. Key-signature flats are the same flat glyph repeated at the system start: ignore accidentals with x0 < staff.x0 + 250 |
+| accidental | normal-size natural 16×76 (nc 6, nl 6) or natural 11×53 (nc 6, nl 6, **grace-note size**); flat 16×45 (nc 9, nl 3, grace-note size); key-signature flats 22×65 (nc 9, nl 3) repeated at the system start — ignore glyphs with x0 < staff.x0 + 250; sharp (none in the sample score) line-heavy, nl ≥ 8. Bind to the head whose size matches (normal accidental → normal head, grace-size accidental → 23×19 small head), never to the normal note that follows a grace group |
+| grace note head | small `f` head 18–27 × 15–23 (nc 8, nl 0) — grouped per bar/staff and placed before the main beat they precede as alphaTab grace beats (`beat.graceType = M.GraceType.BeforeBeat`, GPIF `<GraceNotes>BeforeBeat</GraceNotes>`, no metric time) |
 | dynamic letters | `p`: 42–47 × 38–42 nc 33 nl 3; `m`: 41–45 × 25–29 nc 42 nl 9; `f`: 48–54 × 58–64 nc 38 nl 6. Group letters on the same y with gap −30…22 into a word (`mp`, `mf`, `fp`) |
 | accent `>` | `f`, 36–50 × 20–30, nc 8, nl ≥ 4. Assign to the **nearest notehead in 2D** (treble chords below the staff get their accent under the chord, i.e. above the bass staff) |
 | fermata | `f`, 60–72 × 34–42, 14 ≤ nc ≤ 20 |
@@ -138,6 +139,9 @@ Rules of thumb that prevented wrong data:
 - Ties are `B*` arcs: same-pitch arcs = ties, other arcs = slurs; arcs at the system edges are
   ties from/to the previous/next system.
 - **Accidentals in the bar**: an accidental normally persists to the barline for that pitch and
-  octave. The vector extractor only sees the printed glyphs; if a bar repeats an altered pitch
-  without re-printing the accidental, propagate the last accidental per (letter, octave) to the
-  end of the bar.
+  octave. The vector extractor only sees the printed glyphs; after binding the printed accidentals,
+  walk each bar/staff in x order and give every later note of the same (letter, octave) the last
+  accidental until the barline. (Real example: a `#` on the 3rd eighth of a guitar bar; the 5th and
+  7th eighths at the same staff position are still sharp and must not become natural.)
+- Grace-note groups: a small accidental (11×53 natural, 16×45 flat) belongs to the small head
+  right next to it — binding it to the following normal head shifts that main note by a semitone.
