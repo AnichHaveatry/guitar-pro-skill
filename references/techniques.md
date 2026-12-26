@@ -3,6 +3,14 @@
 Reference for maintainers of `scripts/gp_lib.mjs`. Everything here was verified against
 `example.gp` (Guitar Pro 8.1.2 GPIF) and alphaTab 1.9.0.
 
+## Contents
+
+- Guitar Pro 7/8 container
+- Note-level techniques (GPIF ↔ IR ↔ alphaTex)
+- Beat-level techniques
+- alphaTab 1.9.0 `Gp7Exporter` quirks handled by `postProcessGpif`
+- alphaTab model notes (for maintainers)
+
 ## Guitar Pro 7/8 container
 
 - `.gp` is a zip. `Content/score.gpif` is XML; other entries: `VERSION`, `Content/BinaryStylesheet`,
@@ -83,10 +91,9 @@ fret 4/5/6 (fret 4 also has `slideIn: "below"`), and `slideOut: "up"` on fret 7.
 5. **FretCount** — hard-coded `<Fret>24</Fret>`; rewritten to `<Number>fretCount</Number>`.
 6. **Tuning/Instrument** — written as `Bass` for standard tuning; rewritten to `Guitar` (or `Bass`
    for programs 32–39).
-7. **Not preserved**: RSE channel strips / soundbank patches / effects, backing track, ScoreViews,
-   Preferences, stylesheets other than alphaTab's own; only MIDI-engine sound (`Midi/<program>`).
-8. **Accepted quantisation**: middle bend offsets to 1/60 steps (12 → 12.5 %); grace-beat duration
+7. **Accepted quantisation**: middle bend offsets to 1/60 steps (12 → 12.5 %); grace-beat duration
    copied from the following beat (e.g. 32nd → eighth; the grace flag and its notes are preserved).
+   (What recompiling does not carry over from the source is listed in `SKILL.md` → Known limits.)
 
 ## alphaTab model notes (for maintainers)
 

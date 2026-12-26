@@ -3,6 +3,16 @@
 The IR is plain JSON produced by `gp_read --json` and consumed by `gp_compile` (`.json` input).
 Only the fields listed here are understood; unknown fields are ignored.
 
+## Contents
+
+- Top level
+- Track
+- Bar
+- Beat
+- Note (marks, bend)
+- Worked example (drop D, 2 bars + simile)
+- Validation rules enforced
+
 ## Top level
 
 | Field | Type | Notes |

@@ -6,6 +6,17 @@ arrangements only** (when the user asks to arrange/rewrite for guitar): it allow
 techniques and changing octaves/voices. A faithful transcription keeps the source as it is — no
 added techniques; it only uses the position/chord-grip mapping rules in `fretboard-fingering.md`.
 
+## Contents
+
+- Ask first: instrument, tone and style
+- Range and tuning
+- Left hand
+- Right hand and texture
+- Technique choices
+- Mapping notes to string/fret (automatic check)
+- Review loop
+- Solo fingerstyle arrangement of a piano score (melody + accompaniment in one guitar part)
+
 ## Ask first: instrument, tone and style
 
 Before writing a single note, ask the user (or state the assumption explicitly if they cannot be

@@ -5,6 +5,13 @@ Everything here was checked against real files (a Guitar Pro 8.1.2 native piano 
 round-trip tests through `gp_compile` / `gp_verify`). Keep this list updated when a new quirk is
 confirmed — do not re-discover them by trial and error.
 
+## Contents
+
+- Non-stringed (piano / pitched) tracks
+- alphaTab model / exporter notes
+- Technique encodings that round-trip exactly (alphaTab 1.9.0 ↔ GP 8)
+- Preview rendering
+
 ## Non-stringed (piano / pitched) tracks
 
 A Guitar Pro piano track is a track with **two non-stringed staves** (clef `G2` treble + `F4` bass),
@@ -167,8 +174,3 @@ program 0, track name e.g. `Piano`. GP still stores every staff as if it had str
 - Rasterising the SVGs needs alphaTab's Bravura font, e.g.
   `resvg --use-font-file <alphaTab>/dist/font/Bravura.otf --background white -w 1100 in.svg out.png`.
 
-## Limits of recompiled files
-
-Recompiling writes a clean MIDI-engine file: RSE sound presets / effect chains, backing audio,
-ScoreViews, Preferences, lyrics and chord diagrams from an existing source are not carried over.
-Say so if the source had them.

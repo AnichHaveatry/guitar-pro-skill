@@ -1,7 +1,7 @@
 ---
 name: guitar-pro
 license: MIT
-description: Read, generate, edit, verify and preview Guitar Pro 7/8 (.gp) scores — guitar tablature and non-stringed piano tracks — with techniques including bends, slides, hammer-on/pull-off, tapping, natural/artificial harmonics, palm mute, let ring, vibrato, grace notes, dead notes, ties, arpeggio, brush/strum, tuplets. Converts MusicXML / alphaTex / legacy GP into .gp and checks correctness. Use whenever the user asks to create, inspect, edit, transcribe, arrange for guitar, or validate a Guitar Pro / .gp / GP7 / GP8 file, or mentions 吉他谱、六线谱、Guitar Pro、TAB 谱、钢琴谱、扒谱、改编成吉他谱.
+description: Read, generate, edit, verify and preview Guitar Pro 7/8 (.gp) scores — guitar tablature and non-stringed piano tracks — with techniques including bends, slides, hammer-on/pull-off, tapping, natural/artificial harmonics, palm mute, let ring, vibrato, grace notes, dead notes, ties, arpeggio, brush/strum, tuplets. Converts MusicXML / alphaTex / legacy GP into .gp and checks correctness. Use whenever the user asks to create, inspect, edit, transcribe, arrange for guitar, or validate a Guitar Pro score (GP7/GP8, .gp), or mentions 吉他谱、六线谱、Guitar Pro、TAB 谱、钢琴谱、扒谱、改编成吉他谱.
 ---
 
 # guitar-pro
@@ -58,8 +58,8 @@ file is done. `PASS` means the re-parsed `.gp` matches the intended IR event-by-
 
 ## Workflow B — generate a new score from scratch
 
-1. Write an IR JSON file (schema summary below; full reference in `references/ir-schema.md`;
-   a real example generated from a GP8 file is in `examples/example.ir.json`).
+1. Write an IR JSON file (full reference in `references/ir-schema.md`; a real example generated
+   from a GP8 file is in `examples/example.ir.json`).
 2. Count the rhythm first: every bar's first voice must fill the bar capacity exactly
    (`whole` 3840, `half` 1920, `quarter` 960, `eighth` 480, `16th` 240, `32nd` 120, `64th` 60 ticks in
    4/4; dots ×1.5 / ×1.75; tuplet `[num, den]` × den/num; grace beats consume 0). `gp_compile`
@@ -78,9 +78,8 @@ file is done. `PASS` means the re-parsed `.gp` matches the intended IR event-by-
    compiled file against the edited IR.
 4. `gp_verify edited.gp --expect edited.ir.json --render edited.svg`.
 
-Limit: recompiling writes a clean MIDI-engine file. RSE sound presets/effect chains, backing audio
-and GP8-only view state from the original are not carried over (only relevant when they exist).
-State this to the user if the source file used RSE/audio.
+Limit: recompiling writes a clean MIDI-engine file — see "Known limits". State this to the user if
+the source file used RSE/audio.
 
 ## Workflow D — convert another notation
 
@@ -101,33 +100,15 @@ State this to the user if the source file used RSE/audio.
 
 ## Workflow E — arrange a score for guitar (make it playable)
 
-**Step 0 — confirm the instrument and style with the user before arranging** (ask; don't guess):
-which guitar and tone (acoustic steel 25 / nylon classical 24 / electric clean 27 / electric
-overdriven 29 / distortion 30 / bass), pick or fingerstyle, tuning / capo, difficulty. Acoustic
-and electric arrangements use *different technique vocabularies* (e.g. acoustic: fingerstyle
-let-ring arpeggios, rolled chords, brush strums, natural harmonics; electric clean: expressive
-bends with release, wide vibrato, slide-ins, legato hammer-on/pull-off runs, palm-muted bass notes;
-overdriven/distortion: palm-mute chugs, power chords, pinch harmonics, fewer simultaneous notes).
-If the user is not available, state the instrument/tone you assume. The rules below and in
-`references/arranging-rules.md` (incl. the "Ask first" and solo-fingerstyle sections) apply:
-
-
-- Melody on strings 1–2 (strings 3–4 only for melody notes below C4), bass roots on strings 4–6
-  (open G3/D3/A2 etc. wherever they ring naturally), inner harmony on 2–4.
-- At most 6 sounding notes per beat (one per string); keep the fretted chord span ≤ 4 frets
-  (≤ 5 only when rolled/arpeggiated or unavoidable); prefer open-position shapes and open strings.
-- Think in left-hand positions: anchor on the highest fretted note of the beat (open-string-only
-  beats leave the hand free); keep consecutive beats in the same position where possible and do not
-  move bass notes up the neck just to shorten a position jump.
-- Shift whole phrases by octaves rather than scattering single notes; prefer open strings and
-  repeated-position fingerings; avoid consecutive position jumps larger than ~5 frets at speed.
-- Reduce dense piano/organ textures to melody + bass + 2–4 chord tones; drop doubled octaves.
-- Use the technique vocabulary the file supports: hammer-on/pull-off for same-string legato runs
-  (`hopo`), slides (`slideOut`), bends (`bend`), palm mute (`palmMute`), let ring (`letRing`),
-  arpeggio / brush on chords (`arpeggio`, `brush`), harmonics (`harmonic`). Where the notes sit on
-  the neck — position boxes, chord grips, capo/tuning choices — is in `references/fretboard-fingering.md`.
-- Always re-run `gp_compile` (which checks midi/string/fret consistency and bar durations) and inspect
-  the rendered SVG or playable preview.
+1. **Read `references/arranging-rules.md` first** — it is the only arranging rule set: the
+   "Ask first" questions (instrument/tone/style before writing a note), range and tuning, left
+   hand, right hand and texture, technique choices, string/fret mapping, the review loop, and the
+   solo-fingerstyle recipe for a piano score. If the user cannot answer, state your assumption.
+2. Place the notes with `references/fretboard-fingering.md` (position boxes, chord grips) as those
+   rules direct.
+3. After writing the IR: `gp_compile` (must report `PASS`), then `gp_verify --render preview.svg`
+   and read the preview (string jumps, chord shapes, frets above ~19).
+4. Report what was changed (octave shifts, dropped voices, added techniques).
 
 ## Workflow F — non-stringed (piano) tracks
 
@@ -173,67 +154,19 @@ layout and why the `Tuning` property must never be removed.
   `arranging-rules.md`, `pdf-transcription.md`) before probing — the canonical bend shapes, tuning rules and rendering
   recipe are already recorded there.
 
-## IR in one screen
+## IR
 
-```json
-{
-  "format": "guitar-pro-ir/1",
-  "title": "", "artist": "", "album": "", "tempo": 120,
-  "tracks": [{
-    "name": "Overdriven Guitar", "program": 29, "tuning": [40, 45, 50, 55, 59, 64],
-    "capo": 0, "fretCount": 24,
-    "bars": [
-      { "time": "4/4", "key": "E", "tripletFeel": "triplet16th", "voices": [[
-        { "duration": "eighth", "dynamic": "mf", "notes": [
-          { "string": 1, "fret": 1, "marks": { "letRing": true, "ghost": true } }
-        ]},
-        { "duration": "eighth", "tuplet": [3, 2], "notes": [
-          { "string": 3, "fret": 4, "marks": { "palmMute": true, "staccato": true, "slideOut": "shift" } }
-        ]}
-      ]]},
-      { "time": "4/4", "key": "E", "simile": "simple", "voices": [] }
-    ]
-  }]
-}
-```
-
-- `string`: 1 = highest-pitched string (top tab line), `tuning`: MIDI numbers low → high
-  (standard guitar `[40,45,50,55,59,64]`, drop D `[38,45,50,55,59,64]`). `midi` is optional on input
-  (computed as `tuning[nStrings-string] + fret + capo`).
-- `program`: General MIDI program, 0-based (29 overdriven guitar, 30 distortion, 27 clean electric,
-  25 acoustic steel, 24 nylon, 32–39 bass).
-- Bar fields: `time` `"4/4"`, `key` `"E"` / `"C#m"` / `"Bb"`, optional `tripletFeel`
-  (`triplet8th` | `triplet16th` | `dotted8th` | `dotted16th` | `scottish8th` | `scottish16th`),
-  optional `simile` (`simple` — repeats the previous bar; its `voices` stays `[]`).
-- Beat fields: `duration` (`whole|half|quarter|eighth|16th|32nd|64th`), `dots` (0–2),
-  `tuplet` `[num, den]`, `dynamic` (`ppp…fff`, default `mf`), `grace` (`onBeat` | `beforeBeat`),
-  `arpeggio` (`down` | `up`) + `arpDur`, `brush` (`up` | `down`) + `brushDur` (GP ticks, e.g. 226 /
-  30), `notes: []` for a rest, multiple notes for a chord. A beat with a single note is one note; a
-  chord beat with six notes is just six entries in `notes`.
-- Note marks (`marks`, all optional): `letRing`, `palmMute`, `dead`, `ghost` (anti-accent),
-  `tap` (writes `{tt}` on the beat), `accent` (`normal` | `heavy` | `tenuto`), `staccato`,
-  `vibrato` (`slight` | `wide`), `tie` / `hopo` (`start` | `stop` | `both`; `both` continues a chain),
-  `slideIn` (`below` | `above`), `slideOut` (`shift` | `legato` | `up` | `down` | `pickDown` |
-  `pickUp`), `harmonic` (`{type: natural|artificial|pinch|tap|semi|feedback, fret?}`), `bend`
-  (`{origin, originOffset, middle, middleOffset1, middleOffset2, destination, destinationOffset}`,
-  values 0–100 where 100 = whole tone, offsets 0–100 % of the beat duration; `middle` defaults to
-  destination).
-- A tied note (`tie: "stop"` or `"both"`) must sit on the same string/fret as the note it continues;
-  the encoder writes `-` as fret. `hopo: "stop"` is inferred from the previous note's `start`/`both`.
+The IR is plain JSON with `"format": "guitar-pro-ir/1"`. Read `references/ir-schema.md` for every
+field, allowed value, mark and bend object plus a worked example; `examples/example.ir.json` is a
+full file read from a real `.gp`. Unknown fields are ignored.
 
 ## What the compiler patches automatically
 
-alphaTab 1.9.0's GP7 exporter is used for the heavy lifting, then `Content/score.gpif` is repaired:
-
-- artificial harmonics: GP stores the fretted pitch, alphaTab writes the sounding +octave pitch →
-  rewritten to `tuning + fret + capo` with matching ConcertPitch/TransposedPitch and a `Harmonic`
-  enable property;
-- arpeggio / brush `XProperty` ids aligned with Guitar Pro's own ids (687931393/4, 687935489/90);
-- empty and simile bars stripped to `<Voices>-1 -1 -1 -1</Voices>` (GP's representation);
-- `MIDI/Program`, `FretCount` and the `Tuning/Instrument` tag aligned with the IR.
-
-Accepted, harmless quantisations (reported as warnings): bend middle offsets round to 1/60-step
-(e.g. 12 → 12.5), grace-beat duration is normalised (e.g. 32nd → eighth). Do not try to "fix" these.
+alphaTab 1.9.0's GP7 exporter does the heavy lifting, then `postProcessGpif` repairs its known
+exporter quirks in `Content/score.gpif` (artificial-harmonic pitch, arpeggio/brush XProperty ids,
+empty/simile bars, MIDI program, fret count, tuning instrument tag). Accepted, harmless
+quantisations (bend middle offsets, grace-beat duration) are reported as warnings — do not try to
+"fix" those. The full list is in `references/techniques.md`.
 
 ## Known limits (MVP)
 
@@ -244,6 +177,3 @@ Accepted, harmless quantisations (reported as warnings): bend middle offsets rou
   GP3–GP8. TablEdit/Capella are untested here.
 - Non-stringed (piano) tracks are built with the alphaTab model + `postProcessPianoGpif`, not with
   `gp_compile` (which is stringed-only). Playback in Guitar Pro cannot be verified locally.
-- References: `references/ir-schema.md`, `references/techniques.md`, `references/arranging-rules.md`,
-  `references/fretboard-fingering.md`, `references/gpif-quirks.md`, `references/notation-marks.md`,
-  `references/pdf-transcription.md`.

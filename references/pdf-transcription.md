@@ -5,6 +5,16 @@ losing hours to silent errors. Applies to piano / solo / ensemble sheet music. O
 available) give a rough first pass at best — treat the transcription as a real transcription that
 must be verified, not a conversion.
 
+## Contents
+
+- OMR tools (checked 2026-12)
+- Before starting: scope and feasibility
+- Structured text format that works
+- Independent cross-check
+- Pitfalls seen in real scores
+- Closing the loop
+- Vector-PDF glyph geometry (fontless PDFs)
+
 ## OMR tools (checked 2026-12)
 
 - `score-reader` (PyPI, Apache-2.0, GitHub Luckolite/Score-Reader) is the one OMR package found

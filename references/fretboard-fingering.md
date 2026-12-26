@@ -6,6 +6,15 @@ voices and marks stay as in the source — no added techniques). An **arrangemen
 octave, texture and add guitar techniques (see `arranging-rules.md`). This file covers both:
 `string` is the IR string number, 1 = highest (E4), 6 = lowest (E2).
 
+## Contents
+
+- Pitch → candidate positions
+- First: read the source clef — it decides the octave of the whole fretboard
+- Method A — one position "box" for a single-note melody
+- Method B — chord-shape (grip) fingering
+- Style changes the fingering
+- Checking a fingering
+
 ## Pitch → candidate positions
 
 Open-string MIDI numbers in standard tuning: string 6 = E2 40, 5 = A2 45, 4 = D3 50, 3 = G3 55,
