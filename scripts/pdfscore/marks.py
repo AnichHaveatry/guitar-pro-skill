@@ -268,7 +268,7 @@ def extract_marks(model, page_data, rulebook):
         pedal_lines = []
         for atom in atoms:
             if not (atom["op"] in ("S", "s") and atom["nc"] == 0 and atom["nl"] == 1
-                    and abs(_h(atom)) < 1 and 1.6 * space <= _w(atom) <= 52 * space
+                    and abs(_h(atom)) < 1 and 0.3 * space <= _w(atom) <= 52 * space
                     and atom.get("dash", "[] 0") == "[] 0"):
                 continue
             for si, system in enumerate(systems):
@@ -282,7 +282,7 @@ def extract_marks(model, page_data, rulebook):
                 continue
             seen_pedal_lines.add(key)
             text_candidates = [atom for i, atom in enumerate(atoms) if "pedal_text" in labels[i]
-                               and atom["nx"] <= line["nx"] and line["nx"] - atom["nx"] < 5 * space
+                               and atom["nx"] <= line["nx"] + space * 1.2 and line["nx"] - atom["nx"] < 5 * space
                                and abs(_cy(atom) - line["ny"]) < 4 * space]
             if text_candidates:
                 pedal_text = max(text_candidates, key=lambda atom: atom["nx"])
