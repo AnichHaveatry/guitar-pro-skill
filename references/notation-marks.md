@@ -41,8 +41,12 @@ guitar tracks.
 ```
 
 - Text = alphaTab `DynamicValue` enum name: `PPP PP P MP MF F FF FFF … FP` (`fp` = `FP`, the
-  `DynamicValue` value 17). GP writes the dynamic on the beats where the mark sits; alphaTab
-  defaults every beat to `MF`.
+  `DynamicValue` value 17). alphaTab defaults every beat to `MF`.
+- **A dynamic is a per-beat property and stays in force until the next one.** In GP the printed
+  `p` at bar 1 means “play p from here on”, not “only this note”: write the value on **every**
+  beat from the mark onwards (both staves, across barlines) until the next dynamic mark,
+  otherwise GP shows/plays `mf` on the very next beat. GP displays a dynamic glyph where the
+  value changes (a re-printed same-value mark in the source does not show again).
 - GP draws the dynamic under the staff of the beat it is attached to (attach to the upper
   staff for piano unless the source clearly places it with the lower staff).
 

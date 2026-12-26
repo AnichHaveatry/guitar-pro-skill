@@ -822,6 +822,8 @@ export function applyGpRsePatch(gpifXml, patch = PIANO_RSE_PATCH) {
   // 4) MasterTrack RSE (mastering effects), only if not already present
   const mt = xml.match(/<MasterTrack>[\s\S]*?<\/MasterTrack>/);
   if (mt && !/<RSE>/.test(mt[0])) xml = xml.replace('</MasterTrack>', () => patch.masterRse + '</MasterTrack>');
+  // 5) GP-native files run the RSE engine (<AudioEngineState>RSE</AudioEngineState>); alphaTab writes MIDI
+  xml = xml.replace(/<AudioEngineState>[^<]*<\/AudioEngineState>/, '<AudioEngineState>RSE</AudioEngineState>');
   return { gpifXml: xml, patched: true };
 }
 

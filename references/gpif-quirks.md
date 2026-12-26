@@ -47,6 +47,12 @@ program 0, track name e.g. `Piano`. GP still stores every staff as if it had str
   Call `applyGpRsePatch(gpifXml)` (from `scripts/gp_lib.mjs`, right after `postProcessPianoGpif`) to
   swap alphaTab's blocks for GP's factory-piano RSE (`PIANO_RSE_PATCH` holds the verbatim blocks
   copied from a GP 8.1.3 save). Keeps `gp_verify` passing; GP playback itself still needs the user.
+  GP-native files also carry `<AudioEngineState>RSE</AudioEngineState>` (alphaTab writes `MIDI`,
+  which GP's track panel shows as 音源=MIDI and which made **no sound** on a real GP8 setup);
+  `applyGpRsePatch` switches it to `RSE` as well. After the RSE patch, one GP8 session still
+  reported a percussion-like (unpitched) sound when switching the source to RSE by hand —
+  root cause not yet confirmed; check whether `<AudioEngineState>RSE</AudioEngineState>` in the
+  file avoids it.
 - **MasterBar key spelling**: GP native writes
   `<Key><AccidentalCount>N</AccidentalCount><Mode>Major</Mode><TransposeAs>Flats|Sharps</TransposeAs></Key>`
   (`Flats` for negative signatures, `Sharps` for 0/positive). alphaTab always writes
