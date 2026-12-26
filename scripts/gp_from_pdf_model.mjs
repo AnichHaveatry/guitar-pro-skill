@@ -1,0 +1,222 @@
+#!/usr/bin/env node
+// Build a two-staff non-stringed GP file from a guitar-pro-pdf-score/1 model.
+import fs from 'node:fs';
+import path from 'node:path';
+import * as alphaTab from '@coderline/alphatab';
+import { readGpContainer, writeGpContainer, postProcessGpif, postProcessPianoGpif, applyGpRsePatch } from './gp_lib.mjs';
+
+const M = alphaTab.model;
+const DUR = { whole: M.Duration.Whole, half: M.Duration.Half, quarter: M.Duration.Quarter, eighth: M.Duration.Eighth, '16th': M.Duration.Sixteenth, '32nd': M.Duration.ThirtySecond, '64th': M.Duration.SixtyFourth };
+const TICKS = { whole: 3840, half: 1920, quarter: 960, eighth: 480, '16th': 240, '32nd': 120, '64th': 60 };
+const DYN = { ppp: M.DynamicValue.PPP, pp: M.DynamicValue.PP, p: M.DynamicValue.P, mp: M.DynamicValue.MP, mf: M.DynamicValue.MF, f: M.DynamicValue.F, ff: M.DynamicValue.FF, fff: M.DynamicValue.FFF };
+const CLEF = { treble: M.Clef.G2, bass: M.Clef.F4 };
+
+function ticksOf(event) {
+  if (event.grace) return 0;
+  let ticks = TICKS[event.dur];
+  if (!ticks) throw new Error(`Unsupported duration ${event.dur}`);
+  if (event.dots === 1) ticks = ticks * 3 / 2;
+  else if (event.dots === 2) ticks = ticks * 7 / 4;
+  if (event.tuplet) ticks = ticks * event.tuplet[1] / event.tuplet[0];
+  return ticks;
+}
+function meterTicks(meter) {
+  const [num, den] = meter.split('/').map(Number);
+  return 3840 * num / den;
+}
+function validate(model) {
+  if (model.format !== 'guitar-pro-pdf-score/1') throw new Error(`Unsupported model format ${model.format}`);
+  const errors = [];
+  for (const bar of model.bars) {
+    for (const staff of ['treble', 'bass']) {
+      if (!bar.staff?.[staff]) throw new Error(`Bar ${bar.no}: missing ${staff} staff`);
+      const total = bar.staff[staff].reduce((sum, event) => sum + ticksOf(event), 0);
+      if (total !== meterTicks(bar.time)) errors.push(`bar ${bar.no} ${staff}: ${total} != ${meterTicks(bar.time)} ticks`);
+    }
+  }
+  if (errors.length) throw new Error(`Model tick validation failed:\n${errors.slice(0, 20).join('\n')}`);
+}
+
+const args = process.argv.slice(2);
+if (!args.length || args.includes('--help')) {
+  console.log('Usage: node scripts/gp_from_pdf_model.mjs <score.json> -o <out.gp>');
+  process.exit(args.length ? 0 : 1);
+}
+const modelPath = args[0];
+const outIndex = args.indexOf('-o');
+const out = outIndex >= 0 ? args[outIndex + 1] : 'score.gp';
+const model = JSON.parse(fs.readFileSync(modelPath, 'utf8'));
+validate(model);
+
+const settings = new alphaTab.Settings();
+const score = new M.Score();
+score.title = model.meta?.title || 'Transcription';
+score.artist = model.meta?.artist || '';
+score.subTitle = model.meta?.subTitle || '';
+const track = new M.Track();
+track.name = model.meta?.trackName || 'Piano';
+track.playbackInfo.program = model.meta?.program ?? 0;
+track.playbackInfo.primaryChannel = 0;
+track.playbackInfo.secondaryChannel = 1;
+score.addTrack(track);
+const staffT = new M.Staff();
+const staffB = new M.Staff();
+for (const staff of [staffT, staffB]) {
+  staff.showStandardNotation = true;
+  staff.showTablature = false;
+  staff.isPercussion = false;
+  staff.standardNotationLineCount = 5;
+  staff.capo = 0;
+  staff.transpositionPitch = 0;
+  staff.displayTranspositionPitch = 0;
+}
+track.addStaff(staffT);
+track.addStaff(staffB);
+
+for (const sourceBar of model.bars) {
+  const mb = new M.MasterBar();
+  const [num, den] = sourceBar.time.split('/').map(Number);
+  mb.timeSignatureNumerator = num;
+  mb.timeSignatureDenominator = den;
+  score.addMasterBar(mb);
+}
+
+const dynamicAt = new Map();
+for (const mark of model.dynamics || []) dynamicAt.set(`${mark.bar}:${mark.staff}:${mark.event}`, mark.value);
+const hairpinAt = new Map();
+for (const mark of [...(model.hairpins || []), ...(model.dims || [])]) {
+  for (const beat of mark.beats) hairpinAt.set(`${beat.bar}:${mark.staff}:${beat.event}`, mark.type);
+}
+const ottavaAt = new Map();
+for (const mark of model.ottavas || []) {
+  for (const beat of mark.beats) ottavaAt.set(`${beat.bar}:${mark.staff}:${beat.event}`, mark.direction || 'up');
+}
+const arpeggioAt = new Map();
+for (const mark of model.arpeggios || []) arpeggioAt.set(`${mark.bar}:${mark.staff}:${mark.event}`, mark.direction);
+const barObjects = { treble: [], bass: [] };
+const noteRefs = new Map();
+let arpeggioDirectionsUnknown = 0;
+
+for (const sourceBar of model.bars) {
+  for (const staffName of ['treble', 'bass']) {
+    const bar = new M.Bar();
+    bar.clef = CLEF[sourceBar.clef?.[staffName] || staffName];
+    bar.keySignature = sourceBar.key?.accidentals ?? 0;
+    bar.keySignatureType = sourceBar.key?.mode === 'Minor' ? M.KeySignatureType.Minor : M.KeySignatureType.Major;
+    (staffName === 'treble' ? staffT : staffB).addBar(bar);
+    barObjects[staffName].push(bar);
+    const voice = new M.Voice();
+    bar.addVoice(voice);
+    const refs = [];
+    sourceBar.staff[staffName].forEach((event, eventIndex) => {
+      const beat = new M.Beat();
+      beat.duration = DUR[event.dur];
+      beat.dots = event.dots || 0;
+      if (event.tuplet) {
+        beat.tupletNumerator = event.tuplet[0];
+        beat.tupletDenominator = event.tuplet[1];
+      }
+      if (event.grace) beat.graceType = M.GraceType.BeforeBeat;
+      beat.dynamics = M.DynamicValue.MF;
+      if (event.kind === 'rest') {
+        beat.isEmpty = true;
+      } else {
+        const ottava = ottavaAt.get(`${sourceBar.no}:${staffName}:${eventIndex}`);
+        const shift = ottava === 'up' ? 12 : ottava === 'down' ? -12 : 0;
+        for (const sourceNote of event.notes) {
+          const midi = sourceNote.midi + shift;
+          const note = new M.Note();
+          note.octave = Math.floor(midi / 12);
+          note.tone = ((midi % 12) + 12) % 12;
+          beat.addNote(note);
+          refs.push({ midi, x: sourceNote.cx, note });
+        }
+        if (ottava) beat.ottava = ottava === 'down' ? M.Ottavia._8vb : M.Ottavia._8va;
+        if (arpeggioAt.has(`${sourceBar.no}:${staffName}:${eventIndex}`)) {
+          const direction = arpeggioAt.get(`${sourceBar.no}:${staffName}:${eventIndex}`);
+          if (!direction) arpeggioDirectionsUnknown++;
+          beat.brushType = direction === 'down' ? M.BrushType.ArpeggioDown : M.BrushType.ArpeggioUp;
+          beat.brushDuration = 226;
+        }
+      }
+      const hairpin = hairpinAt.get(`${sourceBar.no}:${staffName}:${eventIndex}`);
+      if (hairpin === 'cresc') beat.crescendo = M.CrescendoType.Crescendo;
+      else if (hairpin === 'decresc') beat.crescendo = M.CrescendoType.Decrescendo;
+      voice.addBeat(beat);
+    });
+    noteRefs.set(`${sourceBar.no}:${staffName}`, refs);
+  }
+}
+
+for (const staffName of ['treble', 'bass']) {
+  let current = M.DynamicValue.MF;
+  for (const sourceBar of model.bars) {
+    const beats = barObjects[staffName][sourceBar.no - 1].voices[0].beats;
+    beats.forEach((beat, eventIndex) => {
+      const mark = dynamicAt.get(`${sourceBar.no}:${staffName}:${eventIndex}`);
+      if (mark) current = DYN[mark];
+      beat.dynamics = current;
+    });
+  }
+}
+
+let tieCount = 0;
+for (const tie of model.ties || []) {
+  const find = (ref) => (noteRefs.get(`${ref.bar}:${ref.staff}`) || []).find(n => n.midi === ref.midi && Math.abs(n.x - ref.x) < 2);
+  const source = find(tie.from);
+  const destination = find(tie.to);
+  if (!source || !destination) throw new Error(`Tie not found: ${JSON.stringify(tie)}`);
+  source.note.tieDestination = destination.note;
+  destination.note.isTieDestination = true;
+  tieCount++;
+}
+
+const pedalsByBar = new Map();
+for (const marker of model.pedals || []) {
+  if (!pedalsByBar.has(marker.bar)) pedalsByBar.set(marker.bar, []);
+  pedalsByBar.get(marker.bar).push(marker);
+}
+let pedalCount = 0;
+for (const [barNumber, markers] of pedalsByBar) {
+  const bar = barObjects.bass[barNumber - 1];
+  for (const marker of markers.sort((a, b) => a.ratio - b.ratio)) {
+    const pedal = new M.SustainPedalMarker();
+    pedal.ratioPosition = marker.ratio;
+    pedal.pedalType = marker.type === 'down' ? M.SustainPedalMarkerType.Down : M.SustainPedalMarkerType.Up;
+    bar.sustainPedals.push(pedal);
+    pedalCount++;
+  }
+}
+
+const tempoMarks = model.tempo?.length ? model.tempo : [{ bar: 1, bpm: 120 }];
+if (!model.tempo?.length) console.warn('WARN: no tempo in model; using 120 BPM');
+for (const tempo of tempoMarks) {
+  score.masterBars[tempo.bar - 1].tempoAutomations.push(M.Automation.buildTempoAutomation(false, 0, tempo.bpm, 2));
+}
+const master = model.master || {};
+for (const barNumber of master.repeatStart || []) score.masterBars[barNumber - 1].isRepeatStart = true;
+for (const item of master.repeatEnd || []) score.masterBars[item.bar - 1].repeatCount = item.count ?? 2;
+for (const item of master.alternateEndings || []) score.masterBars[item.bar - 1].alternateEndings = item.value;
+for (const barNumber of master.doubleBars || []) score.masterBars[barNumber - 1].isDoubleBar = true;
+for (const item of master.fermatas || []) {
+  const fermata = new M.Fermata();
+  fermata.type = M.FermataType[item.type || 'Medium'];
+  fermata.length = 0.5;
+  score.masterBars[item.bar - 1].addFermata(0, fermata);
+}
+
+score.finish(settings);
+let bytes = new alphaTab.exporter.Gp7Exporter().export(score, settings);
+const { entries, gpifName, gpifXml } = readGpContainer(bytes);
+const processed = postProcessGpif(gpifXml, null);
+const piano = postProcessPianoGpif(processed);
+const rse = applyGpRsePatch(piano.gpifXml);
+entries[gpifName] = new TextEncoder().encode(rse.gpifXml);
+bytes = writeGpContainer(entries);
+fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
+fs.writeFileSync(out, bytes);
+console.log(JSON.stringify({ output: out, bytes: bytes.length, bars: model.bars.length,
+  notes: noteRefs.size ? [...noteRefs.values()].reduce((sum, refs) => sum + refs.length, 0) : 0,
+  ties: tieCount, pedalMarkers: pedalCount, stavesTuned: piano.tuned,
+  arpeggioDirectionsUnknown, rsePatched: rse.patched }));
+if (arpeggioDirectionsUnknown) console.warn(`WARN: ${arpeggioDirectionsUnknown} arpeggio directions default to up; review in the source and Guitar Pro`);

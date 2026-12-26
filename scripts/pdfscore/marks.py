@@ -1,0 +1,245 @@
+"""Extract performance marks onto an existing pdf-score model."""
+from __future__ import annotations
+
+from .atoms import staff_space_for_page
+from .model import _cx, _cy, _h, _staff_for_y, _w
+
+
+def _bar_at(model, page, system, x, y, space, x_slack=0.4, y_slack=7):
+    candidates = [b for b in model["bars"] if b["page"] == page and b["sys"] == system
+                  and b["x0"] - x_slack * space <= x <= b["x1"] + x_slack * space]
+    if not candidates:
+        return None
+    return candidates[0]
+
+
+def _system_for_y(page, y, space, above=7, below=7):
+    for i, system in enumerate(page["systems"]):
+        if system["top"]["top"] - above * space < y < system["bot"]["bot"] + below * space:
+            return i
+    return None
+
+
+def _nearest_bar(model, page, system, x, space, slack=2.5):
+    bars = [b for b in model["bars"] if b["page"] == page and b["sys"] == system]
+    exact = [b for b in bars if b["x0"] <= x < b["x1"]]
+    if exact:
+        return exact[-1]
+    inside = [b for b in bars if b["x0"] - slack * space <= x <= b["x1"] + slack * space]
+    if inside:
+        return min(inside, key=lambda b: min(abs(x - b["x0"]), abs(x - b["x1"])))
+    return min(bars, key=lambda b: min(abs(x - b["x0"]), abs(x - b["x1"]))) if bars else None
+
+
+def _dynamics_staff(system, y):
+    return "treble" if y < system["bot"]["top"] else "bass"
+
+
+def _event_index(bar, staff, x, space):
+    events = bar["staff"][staff]
+    for i, event in enumerate(events):
+        if event["x"] >= x - 2.2 * space:
+            return i
+    return max(0, len(events) - 1) if events else None
+
+
+def _coverage(model, page, system, staff, x0, x1, space):
+    covered = []
+    for bar in model["bars"]:
+        if bar["page"] != page or bar["sys"] != system:
+            continue
+        for i, event in enumerate(bar["staff"][staff]):
+            if x0 <= event["x"] <= x1:
+                covered.append({"bar": bar["no"], "event": i})
+    return covered
+
+
+def extract_marks(model, page_data, rulebook):
+    warnings = []
+    dynamics, hairpins, ottavas, arpeggios, pedals, tempos, dims = [], [], [], [], [], [], []
+    for page in page_data:
+        atoms, systems = page["atoms"], page["systems"]
+        space = staff_space_for_page([s for sys in systems for s in (sys["top"], sys["bot"])])
+        labels = [rulebook.labels_for(a, space) for a in atoms]
+        for i, atom in enumerate(atoms):
+            labs = labels[i]
+            value = None
+            if "dynamic_pp" in labs:
+                value = "pp"
+            elif "dynamic_ff" in labs:
+                value = "ff"
+            elif "dynamic_p" in labs:
+                has_m = any("dynamic_m" in labels[j] and 0 < atom["nx"] - other["nx"] < space * 1.6
+                            and abs(other["ny"] - atom["ny"]) < space * 0.48
+                            for j, other in enumerate(atoms))
+                value = "mp" if has_m else "p"
+            elif "dynamic_f" in labs:
+                has_m = any("dynamic_m" in labels[j] and 0 < atom["nx"] - other["nx"] < space * 1.6
+                            and abs(other["ny"] - atom["ny"]) < space * 0.48
+                            for j, other in enumerate(atoms))
+                value = "mf" if has_m else "f"
+            if not value:
+                continue
+            system = _system_for_y(page, _cy(atom), space, above=3, below=6)
+            if system is None:
+                continue
+            bar = _nearest_bar(model, page["number"], system, atom["nx"], space)
+            if not bar:
+                continue
+            staff = _dynamics_staff(systems[system], _cy(atom))
+            event = _event_index(bar, staff, atom["nx"], space)
+            if event is not None:
+                dynamics.append({"bar": bar["no"], "staff": staff, "event": event,
+                                 "value": value, "x": atom["nx"]})
+        slants = [(i, a) for i, a in enumerate(atoms) if a["op"] in ("S", "s") and a["nc"] == 0
+                  and a["nl"] == 1 and 3.2 * space <= _w(a) <= 60 * space and 0.2 * space <= abs(_h(a)) <= 1.2 * space]
+        used = set()
+        for i, atom in slants:
+            if i in used:
+                continue
+            mate = next(((j, other) for j, other in slants if j != i and j not in used
+                         and abs(other["nx"] - atom["nx"]) < space * 0.08
+                         and abs(other["xx"] - atom["xx"]) < space * 0.08 and other["ny"] != atom["ny"]), None)
+            if not mate:
+                continue
+            j, other = mate
+            used.update((i, j))
+            if len(atom["pts"]) < 2 or len(other["pts"]) < 2:
+                continue
+            gap_left = abs(atom["pts"][0][1] - other["pts"][0][1])
+            gap_right = abs(atom["pts"][-1][1] - other["pts"][-1][1])
+            y = (_cy(atom) + _cy(other)) / 2
+            system = _system_for_y(page, y, space, above=6, below=3)
+            if system is None:
+                continue
+            x0, x1 = min(atom["nx"], other["nx"]), max(atom["xx"], other["xx"])
+            staff = _dynamics_staff(systems[system], y)
+            covered = _coverage(model, page["number"], system, staff, x0 - space, x1 + space, space)
+            if covered:
+                hairpins.append({"staff": staff, "type": "cresc" if gap_right > gap_left else "decresc",
+                                 "beats": covered, "x0": x0, "x1": x1})
+        eights = [(i, a) for i, a in enumerate(atoms) if "ottava_8" in labels[i]]
+        lines = [a for a in atoms if a["op"] in ("S", "s") and a["nc"] == 0 and a["nl"] == 1
+                 and abs(_h(a)) < 1 and 4 * space <= _w(a) <= 100 * space
+                 and a.get("dash", "[] 0") not in ("", "[] 0")]
+        seen_ottava_lines = set()
+        for line in lines:
+            line_key = (round(line["nx"]), round(line["xx"]), round(line["ny"]))
+            if line_key in seen_ottava_lines:
+                continue
+            seen_ottava_lines.add(line_key)
+            digits = [a for _, a in eights if -4 * space <= a["nx"] - line["nx"] <= space * 0.2
+                      and abs(_cy(a) - line["ny"]) < space]
+            if not digits:
+                continue
+            digit = min(digits, key=lambda a: abs(a["nx"] - line["nx"]))
+            y = line["ny"]
+            system = _system_for_y(page, y, space, above=7, below=7)
+            if system is None:
+                continue
+            staff = _staff_for_y(systems[system], y)
+            sys = systems[system]
+            staff_box = sys["top"] if staff == "treble" else sys["bot"]
+            direction = "up" if y < (staff_box["top"] + staff_box["bot"]) / 2 else "down"
+            x0, x1 = digit["nx"] - space * 0.32, line["xx"] + space
+            covered = _coverage(model, page["number"], system, staff, x0, x1, space)
+            covered = [ref for ref in covered
+                       if model["bars"][ref["bar"] - 1]["staff"][staff][ref["event"]]["kind"] == "note"]
+            if covered:
+                ottavas.append({"staff": staff, "direction": direction, "beats": covered,
+                                "x0": x0, "x1": x1})
+        for i, atom in enumerate(atoms):
+            if "arpeggio" not in labels[i]:
+                continue
+            system = _system_for_y(page, _cy(atom), space, above=8, below=3)
+            if system is None:
+                continue
+            bar = _nearest_bar(model, page["number"], system, atom["nx"], space)
+            if not bar:
+                continue
+            staff = _staff_for_y(systems[system], _cy(atom))
+            event = _event_index(bar, staff, atom["nx"] + space * 0.6, space)
+            if event is not None:
+                arpeggios.append({"bar": bar["no"], "staff": staff, "event": event,
+                                  "direction": None, "x": atom["nx"]})
+                warnings.append(f"bar {bar['no']} {staff}: arpeggio direction needs visual/GP confirmation")
+        pedal_lines = []
+        for atom in atoms:
+            if not (atom["op"] in ("S", "s") and atom["nc"] == 0 and atom["nl"] == 1
+                    and abs(_h(atom)) < 1 and 1.6 * space <= _w(atom) <= 52 * space
+                    and atom.get("dash", "[] 0") == "[] 0"):
+                continue
+            for si, system in enumerate(systems):
+                if system["bot"]["bot"] + 2.4 * space < atom["ny"] < system["bot"]["bot"] + 9.2 * space:
+                    pedal_lines.append((si, atom))
+                    break
+        seen_pedal_lines = set()
+        for si, line in pedal_lines:
+            key = (page["number"], si, round(line["nx"]), round(line["xx"]), round(line["ny"]))
+            if key in seen_pedal_lines:
+                continue
+            seen_pedal_lines.add(key)
+            text_candidates = [atom for i, atom in enumerate(atoms) if "pedal_text" in labels[i]
+                               and atom["nx"] <= line["nx"] and line["nx"] - atom["nx"] < 5 * space
+                               and abs(_cy(atom) - line["ny"]) < 4 * space]
+            if text_candidates:
+                pedal_text = max(text_candidates, key=lambda atom: atom["nx"])
+                down_x = pedal_text["nx"]
+            else:
+                down_x = line["nx"]
+                warnings.append(f"page {page['number'] + 1} system {si + 1}: pedal line has no Ped. text; using line start")
+            start_bar = _nearest_bar(model, page["number"], si, down_x, space, slack=0.2)
+            end_bar = _nearest_bar(model, page["number"], si, line["xx"], space, slack=0.2)
+            if not start_bar or not end_bar:
+                continue
+            r0 = (down_x - start_bar["x0"]) / (start_bar["x1"] - start_bar["x0"])
+            r1 = (line["xx"] - end_bar["x0"]) / (end_bar["x1"] - end_bar["x0"])
+            if r0 < 0.02:
+                r0 = 0.0
+            if r1 > 0.92:
+                r1 = 0.999
+            pedals.append({"bar": start_bar["no"], "ratio": round(max(0, min(0.999, r0)), 4), "type": "down"})
+            pedals.append({"bar": end_bar["no"], "ratio": round(max(0, min(0.999, r1)), 4), "type": "up"})
+        dashed = [a for a in atoms if a["op"] in ("S", "s") and a["nc"] == 0 and a["nl"] == 1
+                  and abs(_h(a)) < 1 and 6 * space <= _w(a) <= 100 * space and a.get("dash", "").startswith("[15")]
+        for line in dashed:
+            system = _system_for_y(page, line["ny"], space, above=3, below=6)
+            if system is None:
+                continue
+            staff = _dynamics_staff(systems[system], line["ny"])
+            covered = _coverage(model, page["number"], system, staff, line["nx"] - space, line["xx"] + space, space)
+            if covered:
+                dims.append({"staff": staff, "type": "decresc", "beats": covered,
+                             "x0": line["nx"], "x1": line["xx"], "text": "dim."})
+        for i, atom in enumerate(atoms):
+            if "tempo_note" not in labels[i]:
+                continue
+            digits = sorted([other for other in atoms if atom["nx"] < other["nx"] < atom["nx"] + 10.4 * space
+                             and abs(other["ny"] - atom["ny"]) < 1.2 * space
+                             and 1.6 * space <= _h(other) <= 1.8 * space and 0.96 * space <= _w(other) <= 1.28 * space],
+                            key=lambda other: other["nx"])
+            text = ""
+            for digit in digits:
+                holes = [z for z in atoms if digit["nx"] <= z["nx"] and z["xx"] <= digit["xx"]
+                         and digit["ny"] <= z["ny"] and z["xy"] <= digit["xy"] and z["nc"] <= 8
+                         and z["nl"] == 0 and 0.32 * space <= _w(z) <= 0.8 * space]
+                if _w(digit) < 1.08 * space:
+                    text += "1"
+                elif len(holes) >= 2:
+                    text += "8"
+                elif holes and _cy(holes[0]) < _cy(digit) - space * 0.08:
+                    text += "9"
+                else:
+                    text += "0"
+            if not text.isdigit():
+                continue
+            system = _system_for_y(page, atom["ny"], space, above=8, below=0)
+            if system is None:
+                continue
+            bar = _nearest_bar(model, page["number"], system, atom["nx"], space, slack=1.6)
+            if bar:
+                tempos.append({"bar": bar["no"], "bpm": int(text), "x": atom["nx"]})
+    model.update({"dynamics": dynamics, "hairpins": hairpins, "dims": dims, "ottavas": ottavas,
+                  "arpeggios": arpeggios, "pedals": pedals, "tempo": tempos})
+    model["warnings"].extend(warnings)
+    return model

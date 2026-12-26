@@ -1,0 +1,50 @@
+{
+  "format": "guitar-pro-pdf-score/1",
+  "meta": {"title": "PDF Score Toolkit Example", "artist": "", "program": 0, "staves": ["treble", "bass"]},
+  "source": {"path": "", "pages": 0},
+  "bars": [
+    {
+      "no": 1, "page": 0, "sys": 0, "x0": 0, "x1": 400, "time": "4/4",
+      "key": {"accidentals": 0, "mode": "Major"}, "clef": {"treble": "treble", "bass": "bass"},
+      "staff": {
+        "treble": [
+          {"kind": "note", "dur": "quarter", "dots": 0, "x": 100, "notes": [{"midi": 60, "name": "C4", "cx": 100, "cy": 100}]},
+          {"kind": "note", "dur": "quarter", "dots": 0, "x": 200, "notes": [{"midi": 62, "name": "D4", "cx": 200, "cy": 90}]},
+          {"kind": "note", "dur": "half", "dots": 0, "x": 300, "notes": [{"midi": 64, "name": "E4", "cx": 300, "cy": 80}]}
+        ],
+        "bass": [
+          {"kind": "note", "dur": "half", "dots": 0, "x": 100, "notes": [{"midi": 48, "name": "C3", "cx": 100, "cy": 200}, {"midi": 52, "name": "E3", "cx": 100, "cy": 190}, {"midi": 55, "name": "G3", "cx": 100, "cy": 180}]},
+          {"kind": "note", "dur": "half", "dots": 0, "x": 300, "notes": [{"midi": 43, "name": "G2", "cx": 300, "cy": 220}]}
+        ]
+      }
+    },
+    {
+      "no": 2, "page": 0, "sys": 0, "x0": 400, "x1": 800, "time": "4/4",
+      "key": {"accidentals": 0, "mode": "Major"}, "clef": {"treble": "treble", "bass": "bass"},
+      "staff": {
+        "treble": [
+          {"kind": "note", "dur": "half", "dots": 0, "x": 100, "notes": [{"midi": 64, "name": "E4", "cx": 100, "cy": 80}]},
+          {"kind": "note", "dur": "quarter", "dots": 0, "x": 200, "notes": [{"midi": 65, "name": "F4", "cx": 200, "cy": 70}]},
+          {"kind": "note", "dur": "quarter", "dots": 0, "x": 300, "notes": [{"midi": 67, "name": "G4", "cx": 300, "cy": 60}]}
+        ],
+        "bass": [
+          {"kind": "note", "dur": "whole", "dots": 0, "x": 100, "notes": [{"midi": 48, "name": "C3", "cx": 100, "cy": 200}, {"midi": 52, "name": "E3", "cx": 100, "cy": 190}, {"midi": 55, "name": "G3", "cx": 100, "cy": 180}]}
+        ]
+      }
+    }
+  ],
+  "ties": [
+    {"from": {"bar": 1, "staff": "treble", "midi": 64, "x": 300}, "to": {"bar": 2, "staff": "treble", "midi": 64, "x": 100}}
+  ],
+  "dynamics": [{"bar": 1, "staff": "treble", "event": 0, "value": "p", "x": 100}],
+  "hairpins": [{"staff": "treble", "type": "cresc", "beats": [{"bar": 1, "event": 1}, {"bar": 1, "event": 2}], "x0": 200, "x1": 350}],
+  "dims": [],
+  "ottavas": [{"staff": "treble", "direction": "up", "beats": [{"bar": 2, "event": 2}], "x0": 290, "x1": 350}],
+  "arpeggios": [{"bar": 1, "staff": "bass", "event": 0, "direction": "up"}, {"bar": 2, "staff": "bass", "event": 0, "direction": "up"}],
+  "pedals": [{"bar": 1, "ratio": 0, "type": "down"}, {"bar": 2, "ratio": 0.999, "type": "up"}],
+  "tempo": [{"bar": 1, "bpm": 120}],
+  "master": {},
+  "unresolved_arcs": [],
+  "proposals": [],
+  "warnings": []
+}

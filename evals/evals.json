@@ -21,6 +21,20 @@
       "prompt": "把这份钢琴谱的 .gp 检查一遍，五线谱和踏板、力度记号对不对，钢琴音轨要能在 Guitar Pro 里正常发声。",
       "expected_output": "gp_verify / independent audit results; piano track uses native Acoustic Piano RSE blocks, notes carry String/Fret consistent with Midi; any playback claim left to user play-test.",
       "files": []
+    },
+    {
+      "id": 3,
+      "name": "fontless-vector-pdf-reuses-pipeline",
+      "prompt": "把这份没有文本层、所有符号都是矢量路径的钢琴 PDF 转成可以在 Guitar Pro 播放的 .gp，不要每次重写解析脚本。",
+      "expected_output": "Run pdf_transcribe probe then extract using data/glyph-rules.json; close model tick errors before gp_from_pdf_model; require gp_verify and pdf_gp_audit PASS; keep unverified marks explicit and use overlays/subagents only for scoped review.",
+      "files": []
+    },
+    {
+      "id": 4,
+      "name": "glyph-rule-proposal-stays-generic",
+      "prompt": "这份矢量谱有一个规则库里没有的符头。确认后把可复用识别规则沉淀下来，别把这首歌的坐标和小节号写进 skill。",
+      "expected_output": "Inspect source evidence, create a staff-space-normalized provisional rule with positive/negative evidence, rerun model and GPIF audits plus selfcheck; merge into data/glyph-rules.json only with skill-update authorization, with no personal paths or song-specific maps.",
+      "files": []
     }
   ]
 }

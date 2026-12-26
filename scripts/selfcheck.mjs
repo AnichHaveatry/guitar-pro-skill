@@ -13,6 +13,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gp-smoke-'));
 const node = (script, args) => execFileSync(process.execPath, [path.join(root, script), ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+const python = (script, args) => execFileSync('python', ['-I', path.join(root, script), ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 
 let failed = 0;
 const step = (name, fn) => {
@@ -40,6 +41,17 @@ step('piano example', () => {
   if (!gpif.includes('<AudioEngineState>RSE</AudioEngineState>')) throw new Error('piano AudioEngineState is not RSE');
   if (/<Property name="Fret"><Fret>-?\d{6,}<\/Fret>/.test(gpif)) throw new Error('piano note with unset Fret (INT_MIN)');
   return `${v}; ${notes} notes with String/Fret`;
+});
+
+step('PDF toolkit self-test', () => python('scripts/pdf_transcribe.py', ['self-test']).trim());
+
+step('PDF model → GP → independent audit', () => {
+  const model = path.join(root, 'examples', 'pdf_score_example.json');
+  const out = path.join(tmp, 'pdf-example.gp');
+  node('scripts/gp_from_pdf_model.mjs', [model, '-o', out]);
+  const verify = node('scripts/gp_verify.mjs', [out]).trim().split('\n')[0];
+  const audit = python('scripts/pdf_gp_audit.py', [out, model]).trim().split('\n')[0];
+  return `${verify}; ${audit}`;
 });
 
 fs.rmSync(tmp, { recursive: true, force: true });
