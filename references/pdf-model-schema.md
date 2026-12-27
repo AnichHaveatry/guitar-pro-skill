@@ -78,7 +78,9 @@ An underfull bar is not automatically an implicit rest; prove it against the sou
   source: `up` = arrowhead at the top, chord rolled low to high; `down` = arrowhead at the bottom.
   GPIF/alphaTab name the low-to-high roll `Down` (`ArpeggioDown` draws the top, upward arrowhead), so
   the builder writes `Down` for `up` and the audit expects the same. `null` (arrowhead without a
-  body) falls back to `up` with a builder warning.
+  body) falls back to `up` with a builder warning. A printed score has no roll speed: the builder
+  sets the GP arpeggio duration (`brushDuration`, ticks) to half of the event's own tick value
+  (dots and tuplets included, e.g. quarter chord → 480).
 - `pedals`: `{bar, ratio, type}` where `type` is `down` or `up`, ratio is within `[0, 0.999]`, and the
   marker belongs to the lower staff. Positions are beat positions, not bar-width proportions: the
   `Ped.` text x and the line's end-hook x are mapped onto the beat ticks of that bar using the

@@ -142,7 +142,8 @@ for (const sourceBar of model.bars) {
           // draws the arrowhead at the top pointing up and rolls the chord low to high. The model's
           // `direction` is the arrowhead direction in the source, so `up` maps to ArpeggioDown.
           beat.brushType = direction === 'down' ? M.BrushType.ArpeggioUp : M.BrushType.ArpeggioDown;
-          beat.brushDuration = 226;
+          // Printed scores carry no roll speed; spread the chord over half of its own tick value.
+          beat.brushDuration = Math.round(ticksOf(event) / 2);
         }
       }
       const hairpin = hairpinAt.get(`${sourceBar.no}:${staffName}:${eventIndex}`);

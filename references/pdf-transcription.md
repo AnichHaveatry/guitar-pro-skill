@@ -164,7 +164,9 @@ Resolve in this order:
   and the release happen).
 - **Arpeggio direction** is the side of the arrowhead relative to the arpeggio's wavy body
   (`arpeggio` + `arpeggio_body` rules). GPIF names the low-to-high roll `Down`, so the builder
-  inverts the printed direction; do not "fix" that back.
+  inverts the printed direction; do not "fix" that back. Printed scores carry no roll speed, so
+  the builder spreads the chord over half of the event's own tick value (`brushDuration = ticks/2`,
+  dots and tuplets included) — the chord's written note length itself is unchanged.
 - **Pitch spelling** follows the source: read the letter/accidental from the notehead position and
   the in-bar accidental state, keep enharmonics as printed (`B#`, `E#`, `F##`), and write double
   sharp as `x`. alphaTab alone spells by key signature; the builder rewrites both pitch properties
