@@ -8,6 +8,8 @@ confirmed — do not re-discover them by trial and error.
 ## Contents
 
 - Non-stringed (piano / pitched) tracks
+- Percussion (drum kit) tracks and percussion GPIF
+- GP8 container entries and BinaryStylesheet (track-name orientation)
 - alphaTab model / exporter notes
 - Technique encodings that round-trip exactly (alphaTab 1.9.0 ↔ GP 8)
 - Preview rendering
@@ -85,6 +87,101 @@ program 0, track name e.g. `Piano`. GP still stores every staff as if it had str
 - **What cannot be checked locally**: actual playback in Guitar Pro. `gp_verify` only proves the
   structure/notes are consistent. Have the user open and play-test a piano file in Guitar Pro
   before investing in a long transcription (see SKILL.md "Working method").
+
+## Percussion (drum kit) tracks and percussion GPIF
+
+Verified on a GP 8.1.2 file (user-added empty drum-kit track) with the alphaTab 1.9.0 model and
+probe exports. A drum-kit track is one staff (`Staves/Staff` with the usual 6-zero `Tuning`) plus
+`InstrumentSet/Type = drumKit`; its bars use `<Clef>Neutral</Clef>`.
+
+- **Empty drum bars** are written by GP as `<Bar id="N"><Clef>Neutral</Clef><Voices>-1 -1 -1 -1</Voices></Bar>`
+  (whole-bar rest, no Voice). alphaTab's loader backfills placeholder quarter-rest beats for bars
+  without voices, so skip empty bars when diffing a loaded model event by event.
+- **Articulation table**: `Track/InstrumentSet/Elements/Element/Articulations/Articulation` flattened
+  in document order is the table alphaTab exposes as `track.percussionArticulations` (GP's default
+  Drums kit has 95 entries). Each articulation has `Name`, `StaffLine`, `Noteheads`
+  (default/half/whole), `InputMidiNumbers`, `OutputRSESound`, `OutputMidiNumber`.
+- **A percussion `<Note>` picks its piece by 0-based index into that flattened list**:
+  `<InstrumentArticulation>N</InstrumentArticulation>` (alphaTab parser sets
+  `note.percussionArticulation = N`; `_attachNoteToBeat` looks up `track.percussionArticulations[N]`;
+  `note.fret` becomes `NaN` on load). The index depends on the track's own InstrumentSet order —
+  print the list from the file you are writing, never copy indices from another file.
+- **GP default Drums kit StaffLine → piece** (StaffLine counts half-spaces from the top line = 0:
+  0 Ride, 1 Tom Very High, 2 Tom High, 3 Snare, 4 Tom Medium, 5 Tom Low, 6 Tom Very Low,
+  7 Kick Drum, 8 Acoustic Kick Drum; above the staff: −1 Hi-Hat closed / Hi-Hat open, −2 Crash High
+  / Splash, −3 China). Noteheads: X for hi-hat / ride / crash-medium, CircleX for hi-hat open,
+  HeavyX for crash high, black for snare / toms / kick.
+- **Ghost note (parenthesised notehead)**: `<AntiAccent>normal</AntiAccent>` directly inside `<Note>`
+  (alphaTab `note.isGhost`), e.g.
+  `<Note id="5"><AntiAccent>normal</AntiAccent><InstrumentArticulation>0</InstrumentArticulation>…`.
+- **Percussion note `<Properties>`** (what alphaTab's writer emits, read by its parser):
+  `ConcertPitch` and `TransposedPitch` as `<Pitch><Step>C</Step><Accidental></Accidental><Octave>-1</Octave></Pitch>`,
+  `String` (0-based 0..5 on the dummy 6-"string" staff), `Fret` = output MIDI, `Midi` = output MIDI.
+  alphaTab's `Gp7Exporter` writes `<String>NaN</String>` for percussion notes whose `note.string`
+  is unset (`M.PercussionArticulation` is not exported on the model); write an integer `String` when
+  hand-editing GPIF.
+- **Two voices per bar** (typical layout): `<Voices>v1 v2 -1 -1</Voices>`; v1 (cymbals, snare, toms)
+  with `<TransposedPitchStemOrientation>Upward</TransposedPitchStemOrientation>`, v2 (kick) with
+  `Downward`. Rests are beats with no `<Notes>` element. Whole-bar silence can stay `-1 -1 -1 -1`.
+- **Rhythms are shared by all tracks** (`<Rhythms>` keyed by `<Rhythm id>`; `<NoteValue>` Whole /
+  Half / Quarter / Eighth / 16th / 32nd + `<AugmentationDot count="1" />`). Beat `<Rhythm ref="N" />`;
+  add a new `<Rhythm id="max+1">` when the table lacks a value (e.g. 32nd), and make sure every
+  voice's beats sum to the bar (3840 ticks in 4/4).
+- **Section order and text patching**: top-level GPIF sections come in the order
+  `MasterBars, Bars, Voices, Beats, Notes, Rhythms, ScoreViews`. `<Bars>`, `<Voices>`, `<Beats>`,
+  `<Notes>`, `<Rhythms>` also occur nested (MasterBar `<Bars>0 1 2</Bars>`, Bar `<Voices>…`,
+  Voice `<Beats>…`, Beat `<Notes>…`), so `index('</Notes>')` finds the wrong element. Locate a
+  section by the previous sibling's close tag (`</MasterBars>\s*<Bars>`, `</Bars>\s*<Voices>`,
+  `</Voices>\s*<Beats>`, `</Beats>\s*<Notes>`, `</Notes>\s*<Rhythms>`) and append new
+  `<Voice>/<Beat>/<Note>/<Rhythm>` (ids above the current max) before that section's closing tag.
+  New rhythm (32nd) goes before `</Rhythms>`.
+- **Prefer text-level GPIF patching over an alphaTab load → `Gp7Exporter` re-export** when editing
+  an existing GP7/GP8 file: the round-trip dropped tie origins in a piano staff (3 `tie:start`
+  marks lost) and rebuilds every object, whereas patching in place keeps GP's RSE/sound blocks,
+  staff tunings, names, colours and layout untouched.
+- **`gp_read` / IR does not model percussion**: `irFromGpif` indexes each MasterBar's `<Bars>` list
+  by track index (a piano+drums file puts the drum bar at slot 2 while the drum track is track 1),
+  so a drum track reads the piano's second staff as spurious pitched notes; `irFromAlphaTab` reads
+  only `staves[0]` and falls into the pitched branch for drum notes. Neither `gp_read --json` nor
+  `gp_verify --expect` validates percussion content — check the alphaTab model directly
+  (`track.percussionArticulations`, `note.percussionArticulation`, `note.isGhost`, beat durations)
+  or the GPIF text.
+
+## GP8 container entries and BinaryStylesheet (track-name orientation)
+
+- A GP8-saved container keeps `VERSION` = `7.0` and adds GP8-only entries on top of the GP7 layout:
+  `Content/score.gpif`, `Content/BinaryStylesheet`, `Content/PartConfiguration`,
+  `Content/LayoutConfiguration`, `Content/Preferences.json` (plain JSON: tonality, tempo tapper,
+  view), `Content/Stylesheets/score.gpss` + `scoreview1..N.gpss`, `Content/ScoreViews/1..N.gpsv`,
+  `VERSION`, `meta.json` (`{\n}\n`). alphaTab's `Gp7Exporter` writes the minimal GP7 layout
+  (`VERSION`, `Content/`, `Content/BinaryStylesheet`, `PartConfiguration`, `LayoutConfiguration`,
+  `score.gpif`); GP8 opens it and on save rewrites it into the enriched form. `LayoutConfiguration` /
+  `PartConfiguration` are tiny opaque binaries (alphaTab writes 8 B / 20 B; a GP8 layout change such
+  as showing several tracks together gives 14 B / 27 B) — keep the user's copies when repacking.
+- `Content/Stylesheets/score.gpss` is GP8's own protobuf stylesheet copy (score.gpss observed as 75
+  sequentially numbered top-level length-delimited fields, nested messages / floats, no key
+  strings). alphaTab ignores it and there is no safe key-level edit. When a display setting is only
+  changed in BinaryStylesheet and GP8 appears to use the old value, drop `Content/Stylesheets/`
+  and `Content/ScoreViews/` from the zip so GP8 loads the GP7 way and falls back to BinaryStylesheet.
+  (Fallback is the expected GP8 behavior; it cannot be proved without opening the file in GP8.)
+- `Content/BinaryStylesheet` is a simple key/value store (GP6/7 and still written by GP8; alphaTab
+  writes ~15 keys, a GP8 piano file had 654): 4-byte big-endian entry count, then per entry
+  `keyLen (1 B) | key (UTF-8) | type (1 B) | value`; types `0` bool (1 B), `1` int32 BE, `2` float32
+  BE, `3` string (2-byte BE length + UTF-8), `4/5` two-float point (8 B), `6` bounds (16 B), `7`
+  RGBA (4 B). `scripts/gp_binary_stylesheet.py <file.gp> --list [--filter S] | --get KEY | --set
+  KEY=VALUE -o out.gp [--drop-gp8-stylesheets]` reads/patches it and repacks the container.
+- **Track-name / short-name direction is defined only in BinaryStylesheet**, not in GPIF
+  `<ShortName>` / `<Name>` (those hold the text). Two booleans:
+  `System/horizontalTrackNameOnFirstSystem` and `System/horizontalTrackNameOnOtherSystems`.
+  `false` → names are drawn vertically with `Global/Font/VerticalTrackName` (alphaTab defaults
+  `firstSystemTrackNameOrientation = otherSystemsTrackNameOrientation = 1` = Vertical, and
+  `Gp7Exporter` writes `false`); `true` → horizontal with `Global/Font/HorizontalTrackName`
+  (alphaTab orientation `0`). Related keys: `System/shortTrackNameOnFirstSystem`,
+  `System/shortTrackNameOnOtherSystems`, `System/showTrackNameOnFirstSystem`,
+  `System/showTrackNameSingle`, `System/showTrackNameMulti`. Fix a vertical short name with
+  `--set System/horizontalTrackNameOnFirstSystem=true --set System/horizontalTrackNameOnOtherSystems=true
+  -o out.gp --drop-gp8-stylesheets`; in the alphaTab model the same switch is
+  `score.stylesheet.firstSystemTrackNameOrientation = 0` / `otherSystemsTrackNameOrientation = 0`.
 
 ## alphaTab model / exporter notes
 
@@ -182,4 +279,11 @@ program 0, track name e.g. `Piano`. GP still stores every staff as if it had str
   into each page, wrap it in a white `<rect>` background).
 - Rasterising the SVGs needs alphaTab's Bravura font, e.g.
   `resvg --use-font-file <alphaTab>/dist/font/Bravura.otf --background white -w 1100 in.svg out.png`.
+- `gp_render_pages.mjs` calls `renderer.renderScore(score, [0])`, i.e. **track 0 only** — a drum /
+  second track stays invisible in its output. For another track write a small probe with
+  `renderer.renderScore(score, [trackIndex])` (partial SVG per `partialRenderFinished` event; each
+  page is one wide system).
+- alphaTab paints notes of non-first voices (voice index > 0) with `secondaryGlyphColor`
+  (`rgba(0,0,0,0.39)`): a kick voice or lower piano voice looks grey in previews although GP draws
+  it black. Not a file defect.
 

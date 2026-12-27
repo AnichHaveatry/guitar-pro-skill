@@ -1,7 +1,7 @@
 ---
 name: guitar-pro
 license: MIT
-description: Read, generate, edit, verify and preview Guitar Pro 7/8 (.gp) scores — guitar tablature and non-stringed piano tracks — with techniques including bends, slides, hammer-on/pull-off, tapping, natural/artificial harmonics, palm mute, let ring, vibrato, grace notes, dead notes, ties, arpeggio, brush/strum, tuplets. Converts MusicXML / alphaTex / legacy GP into .gp, transcribes supported PDF scores (SMuFL text-layer and fontless-vector) through reusable tools and normalized glyph rules, optionally normalizes Audiveris OMR MusicXML drafts, and checks correctness. Use whenever the user asks to create, inspect, edit, transcribe, arrange for guitar, or validate a Guitar Pro score (GP7/GP8, .gp), or mentions 吉他谱、六线谱、Guitar Pro、TAB 谱、钢琴谱、扒谱、改编成吉他谱.
+description: Read, generate, edit, verify and preview Guitar Pro 7/8 (.gp) scores — guitar tablature, non-stringed piano tracks and percussion (drum-kit) tracks — with techniques including bends, slides, hammer-on/pull-off, tapping, natural/artificial harmonics, palm mute, let ring, vibrato, grace notes, dead notes, ties, arpeggio, brush/strum, tuplets. Converts MusicXML / alphaTex / legacy GP into .gp, transcribes supported PDF scores (SMuFL text-layer and fontless-vector) through reusable tools and normalized glyph rules, optionally normalizes Audiveris OMR MusicXML drafts, patches GP8 containers (BinaryStylesheet keys such as track-name orientation), and checks correctness. Use whenever the user asks to create, inspect, edit, transcribe, arrange for guitar, or validate a Guitar Pro score (GP7/GP8, .gp), or mentions 吉他谱、六线谱、Guitar Pro、TAB 谱、钢琴谱、架子鼓谱、扒谱、改编成吉他谱.
 ---
 
 # guitar-pro
@@ -72,6 +72,7 @@ Scripts live in `scripts/` (resolve relative to this SKILL.md); run them from th
 | `scripts/gp_from_pdf_model.mjs <score.json> -o <out.gp>` | Build a two-staff non-stringed GP from `guitar-pro-pdf-score/1`; rejects invalid tick sums |
 | `scripts/pdf_gp_audit.py <file.gp> <score.json>` | Independent GPIF diff for both staves, pitches, marks, ties, slurs, tempo, directions, pedals and playback positions |
 | `scripts/gp_render_pages.mjs <in.gp> [prefix] [width]` | Render every GP page to SVG and, with resvg available, PNG |
+| `scripts/gp_binary_stylesheet.py <file.gp> [--list] [--get KEY] [--set KEY=VAL -o out.gp] [--drop-gp8-stylesheets]` | Read / patch a container's `Content/BinaryStylesheet` (track-name orientation, fonts, layout keys) and repack |
 | `scripts/selfcheck.mjs` | Self-check after any toolkit change (IR / piano / PDF model / independent audit) |
 
 Always run `gp_compile` or `gp_verify` and read its `PASS` / `ERROR` output before telling the user a
@@ -85,7 +86,7 @@ file is done. `PASS` means the re-parsed `.gp` matches the intended IR event-by-
 | `references/techniques.md` | adding a technique to an IR note/beat |
 | `references/fretboard-fingering.md` | placing notes on strings/frets — melody boxes, chord grips, clef/octave traps, style-specific fingering |
 | `references/arranging-rules.md` | arranging a score for guitar (Workflow E): instrument/style choice, playability limits, solo fingerstyle |
-| `references/gpif-quirks.md` | GPIF / alphaTab exporter quirks: piano tracks, RSE playback, `String`/`Fret`, 8va, tempos, ties |
+| `references/gpif-quirks.md` | GPIF / alphaTab exporter quirks: piano tracks, percussion (drum-kit) tracks and GPIF percussion notes, GP8 container entries, BinaryStylesheet keys & track-name orientation, RSE playback, `String`/`Fret`, 8va, tempos, ties |
 | `references/notation-marks.md` | GPIF snippets + alphaTab API for dynamics, accents, hairpins, 8va, fermatas, pedals, tempo, clef/key/time |
 | `references/pdf-transcription.md` | PDF/image transcription workflow, source routing, reusable tools, acceptance gates and rule evolution |
 | `references/pdf-model-schema.md` | editing `guitar-pro-pdf-score/1` or adding a field/mark to the PDF builder |
@@ -187,6 +188,35 @@ layout and why the `Tuning` property must never be removed.
    `String`/`Fret` position on the notes the RSE source plays but MIDI mode is silent. Report that
    to the user early.
 
+## Workflow G — percussion (drum-kit) tracks
+
+A drum-kit track is one staff with `Clef Neutral` and `InstrumentSet` `drumKit`; GPIF details
+(articulation table, `<InstrumentArticulation>` index, ghost `<AntiAccent>normal</AntiAccent>`,
+stems, empty bars, shared `<Rhythms>`, section patching) are in `references/gpif-quirks.md`.
+
+1. **Adding or filling drums in an existing GP7/GP8 file:** patch `Content/score.gpif` text in
+   place (append new `<Voice>/<Beat>/<Note>/<Rhythm>` before each section's closing tag, rewrite the
+   drum bars' `<Voices>`). Do not round-trip through alphaTab's exporter — it drops marks and
+   rebuilds everything. Keep the user's other container entries (`LayoutConfiguration`,
+   `PartConfiguration`, `Preferences.json`, GPIF RSE blocks, other tracks' XML) untouched.
+2. Each note's `<InstrumentArticulation>` is a 0-based index into that track's own InstrumentSet
+   articulation list; print the file's list before choosing indices. Rests are beats without
+   `<Notes>`; every voice must fill the bar (960 ticks per quarter).
+3. **Validation:** `gp_read` / the IR does not model percussion (drum tracks read as spurious
+   pitched notes), so `gp_verify --expect` cannot diff them. Check the alphaTab model directly
+   (`ScoreLoader.loadScoreFromBytes` → `track.percussionArticulations`, `note.percussionArticulation`,
+   `note.isGhost`, beat durations vs the expected per-bar ticks; compare against the job's event
+   table) and still run `gp_verify` for file structure. `gp_render_pages.mjs` draws track 0 only —
+   preview a drum track with `renderer.renderScore(score, [trackIndex])`; alphaTab paints
+   non-first voices grey.
+4. **Track-name / short-name orientation** is a BinaryStylesheet setting
+   (`System/horizontalTrackNameOnFirstSystem`, `System/horizontalTrackNameOnOtherSystems`), not a
+   GPIF field: use `scripts/gp_binary_stylesheet.py --set KEY=true -o out.gp --drop-gp8-stylesheets`
+   (and read the GP8 container section of `references/gpif-quirks.md`).
+5. Drum notation itself is not in the IR and has no transcribe/compile workflow: extraction (e.g.
+   from scanned staves) produces an event table that is written by such a GPIF patch script, then
+   verified through the alphaTab model as above.
+
 ## Working method (large jobs)
 
 - Scope first: pages / bars / staves / repeats / techniques, what the target file must be
@@ -225,9 +255,15 @@ quantisations (bend middle offsets, grace-beat duration) are reported as warning
 
 ## Known limits (MVP)
 
-- Compile supports 1 track and 1 voice per bar; `gp_read` reads up to 4 voices and multiple tracks.
+- Compile supports 1 track and 1 voice per bar; `gp_read` reads up to 4 voices and multiple tracks
+  (first staff of each track).
+- Percussion (drum-kit) tracks are outside the IR: `gp_read` mis-reads them as pitched notes and
+  `gp_compile` cannot emit them; build or fill them by GPIF text patching (Workflow G,
+  `references/gpif-quirks.md`).
 - No RSE soundbank, effects, backing audio, lyrics, chord diagrams, repeats/endings, or GP8-specific
-  view state. Reading existing files preserves none of that in the recompiled output.
+  view state. Reading existing files preserves none of that in the recompiled output; GP8-only
+  `Content/Stylesheets/*.gpss` and `Content/ScoreViews/*.gpsv` are opaque protobuf (patch container
+  entries in place instead — `scripts/gp_binary_stylesheet.py`).
 - PDF automation supports two automatic source kinds: SMuFL text-layer PDFs (one voice per staff;
   overlapping voices in a bar are trimmed with warnings, unsupported marks go to `unsupported_marks`)
   and fontless-vector two-staff systems with the rules in `data/glyph-rules.json`. Scanned images and

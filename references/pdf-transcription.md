@@ -390,5 +390,32 @@ The converter never hides OMR errors; every repair is in `warnings` (and unrepre
    barline.
 5. Feed the reviewed model through the same build and independent audit gates above.
 
+### Percussion staves in scanned systems
+
+A scanned system can carry a third, percussion staff (neutral clef; X / heavy-X / circle-X noteheads,
+notes in parentheses for ghost hits) alongside the pitched staves. It has no pitches, so the glyph
+rules / Audiveris model do not cover it (OMR drops it or turns it into junk notes); transcribe it
+separately into an event table `{bar: {v1, v2}}` — v1 cymbals / snare / toms (stems up), v2 kick
+(stems down) — with `rest` or `tick/dur/names` events, then write it as a drum-kit track (SKILL.md
+Workflow G, `references/gpif-quirks.md`).
+
+- **Position → piece**: measure the staff lines and convert each notehead centre to GP's StaffLine
+  (`(y − topLine) / (lineSpacing / 2)`, 0 = top line, +1 per half-space down: 0 Ride, 1 Tom Very
+  High, 2 Tom High, 3 Snare, 4 Tom Medium, 5 Tom Low, 6 Tom Very Low, 7 Kick Drum, 8 Acoustic Kick,
+  −1 Hi-Hat, −2 Crash High). Verify against the target kit's InstrumentSet `StaffLine` values.
+- **Marks**: notehead shape distinguishes pieces (X, circle-X open hi-hat, heavy X crash, normal
+  black head snare/toms/kick); ghost notes are the heads enclosed in parentheses — measure the
+  horizontal distance from the head to each parenthesis (clearly bimodal vs unparenthesised notes);
+  beam count = dark runs beside the stem (1 → eighth, 2 → 16th, 3 → 32nd), dots are a small dot
+  glyph right of the head.
+- **Rhythm**: engraved spacing is not linear — notes inside a beat are packed, gaps across beats are
+  wide. Do not map x to a fixed slot grid; quantize by accumulating the gap between consecutive
+  onsets (≤0.5 space → 16th, ≤1 space → eighth, more → quarter …), or piecewise-linear interpolation
+  anchored at well-spaced onsets / the barline for the second voice; then fill gaps with standard
+  rests (dotted values included) and assert every voice sums to the bar's ticks (3840 in 4/4).
+  Dense fills (16th/32nd groups) need per-bar visual checks against zoomed crops.
+- **Verification**: assert the written drum track against this event table through the alphaTab
+  model (not `gp_read`, see `gpif-quirks.md`) and preview the drum track separately.
+
 Do not claim that a scanned score has been automatically converted when the notes were transcribed
 visually; report the method and unverified items.

@@ -43,6 +43,18 @@ step('piano example', () => {
   return `${v}; ${notes} notes with String/Fret`;
 });
 
+step('BinaryStylesheet read/patch', () => {
+  const src = path.join(tmp, 'piano.gp');
+  const out = path.join(tmp, 'piano-bs.gp');
+  const key = 'System/horizontalTrackNameOnFirstSystem';
+  const before = python('scripts/gp_binary_stylesheet.py', [src, '--get', key]).trim();
+  python('scripts/gp_binary_stylesheet.py', [src, '--set', `${key}=true`, '-o', out]);
+  const after = python('scripts/gp_binary_stylesheet.py', [out, '--get', key]).trim();
+  if (!before.endsWith('= 0') || !after.endsWith('= 1')) throw new Error(`before "${before}", after "${after}"`);
+  const verify = node('scripts/gp_verify.mjs', [out]).trim().split('\n')[0];
+  return `${before} -> ${after}; ${verify}`;
+});
+
 step('PDF toolkit self-test', () => python('scripts/pdf_transcribe.py', ['self-test']).trim());
 
 step('PDF model → GP → independent audit', () => {
