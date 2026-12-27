@@ -15,9 +15,10 @@ one voice per staff; other layouts need another builder.
 | `bars` | Contiguous 1-based bars; `bars[i].no == i + 1` |
 | `ties` | Origin/destination references described below |
 | `dynamics`, `hairpins`, `dims`, `ottavas`, `arpeggios`, `pedals`, `tempo` | Performance marks |
-| `master` | Optional repeat/double-bar/fermata annotations for the builder |
+| `master` | Optional repeat/double-bar/ending/fermata annotations for the builder |
 | `warnings` | Human-review items; warnings do not silently become facts |
 | `proposals` | Unclassified glyph clusters; these are not score events |
+| `slurs`, `text_marks`, `unsupported_marks` | Optional, informational (see Marks); the builder ignores them |
 
 ## Bars and events
 
@@ -52,7 +53,14 @@ one voice per staff; other layouts need another builder.
 - `dots` is 0, 1 or 2. Optional `tuplet` is `[numerator, denominator]`; ticks multiply by den/num.
 - `grace: true` makes the event consume zero ticks. `kind` is `note` or `rest`.
 - Note `midi` is the **written pitch before ottava**. `name` is for review; the builder uses MIDI.
-  `clef`, accidental and atom evidence may be retained for diagnostics.
+  `clef`, accidental and atom evidence may be retained for diagnostics. When the source prints a
+  letter/accidental, keep `letter` (`C`..`B`), `acc` (-2..2) and `oct` so the builder can rewrite the
+  GP spelling; otherwise alphaTab spells by key signature.
+- Note articulations: `staccato: true` and `accent: "normal" | "heavy" | "tenuto"`. The builder writes
+  them as GPIF `<Accent>` bits (staccato 1, heavy 4, normal 8, tenuto 16).
+- Event `x` and note `cx` identify the chord member a tie refers to: the builder matches
+  `|note.cx − tie.from.x| < 2` with equal midi, so distinct events need `cx` values at least 2 apart.
+  Extracted models use pixel x; Audiveris-derived models use synthetic 4-unit spacing.
 
 Every staff in every bar must fill its capacity exactly. The builder rejects invalid tick sums.
 An underfull bar is not automatically an implicit rest; prove it against the source.
@@ -83,11 +91,21 @@ An underfull bar is not automatically an implicit rest; prove it against the sou
 - `tempo`: `{bar, bpm}`. If absent, the builder uses 120 with a warning; prefer an explicit value.
 - `master`: optional `repeatStart: [bar]`, `repeatEnd: [{bar, count}]`,
   `alternateEndings: [{bar, value}]`, `doubleBars: [bar]`, and
-  `fermatas: [{bar, type}]`. The extractor detects section double barlines (a thin pair of
-  vertical strokes at the bar's right edge) into `master.doubleBars`; repeat signs, endings,
-  fermatas and the `tempo` override are not detected — fill them from the source review. Note
-  `repeatStart` is the bar that carries the repeat sign at its left, `doubleBars` the bar whose
-  right barline is the double line.
+  `fermatas: [{bar, type, offset}]` where `type` is `Short`/`Medium`/`Long` and `offset` is the tick
+  from the start of the bar to the event carrying the fermata (quarter = 960). What is filled
+  automatically depends on the extractor: the SMuFL text-layer path detects repeat start/end,
+  endings, section double barlines and fermatas; the fontless-vector path detects section double
+  barlines only (first stroke position at the bar's right edge); the Audiveris MusicXML converter
+  fills repeat start/end, double bars and fermatas and drops ending brackets unless asked to keep
+  them. Spot-check against the source when they matter. Note `repeatStart` is the bar that carries
+  the repeat sign at its left, `doubleBars` the bar whose right barline is the double line.
+- `text_marks` (informational): `{kind, text, bar, page, x, y}` with `kind` such as `rehearsal`,
+  `expression`, `jump` (D.S./D.C./Fine/To Coda), `segno`, `coda`. Not written to GP.
+- `slurs` (informational): `{page, x0, x1, from_bar, to_bar}`. Not written to GP or compared by the
+  audit; ties are the only curves in `ties`.
+- `unsupported_marks`: recognized source marks with no builder field — `{kind, detail, ...}` such as
+  `kind: "dynamic", detail: "sfp"` or `kind: "articulation", detail: "staccatissimo"`. Review and
+  enter in Guitar Pro by hand; nothing silently disappears without this entry or a warning.
 
 `examples/pdf_score_example.json` is a minimal executable example covering the model, GP builder and
 independent audit. Run `node scripts/selfcheck.mjs` after changing the schema, rules, builder or audit.

@@ -7,6 +7,7 @@ import json
 import sys
 from pathlib import Path
 
+from . import smufl
 from .atoms import RuleBook, calibrate_bars, detect_staves, detect_systems, parse_page_atoms
 from .marks import extract_marks
 from .model import DUR_TICKS, build_score_model, event_ticks, infer_meters, meter_ticks, validate_model
@@ -39,10 +40,21 @@ def prepare(pdf_path, out_dir=None, write_atoms=False):
     pages, warnings = [], []
     for number in range(len(doc)):
         page = doc[number]
-        atoms = parse_page_atoms(doc, number)
         text = page.get_text().strip()
         fonts = page.get_fonts()
         images = page.get_images(full=True)
+        if smufl.looks_like_smufl(page):
+            lay = smufl.page_layout(page, number, warnings)
+            pages.append({"number": number, "width": page.rect.width, "height": page.rect.height,
+                          "kind": "smufl-text-pdf", "atoms": [], "staves": lay["staves"],
+                          "systems": lay["systems"], "text_chars": len(text),
+                          "font_count": len(fonts), "image_count": len(images)})
+            continue
+        try:
+            atoms = parse_page_atoms(doc, number)
+        except Exception as exc:
+            warnings.append(f"page {number + 1}: vector atom parser failed ({exc}); page skipped")
+            atoms = []
         kind = "fontless-vector" if atoms and not fonts and not images else "scanned-image" if images and not text else "text-or-mixed-pdf"
         staves, staff_warnings = detect_staves(atoms, page.rect.width)
         systems, system_warnings = detect_systems(staves)
@@ -85,31 +97,46 @@ def command_probe(args):
 def command_extract(args):
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    _, pages, warnings = prepare(args.pdf, out, write_atoms=True)
-    supported = [p for p in pages if p["kind"] == "fontless-vector" and p["systems"]]
-    if not supported:
-        probe = _probe_data(args.pdf, pages, warnings)
-        (out / "probe.json").write_text(json.dumps(probe, ensure_ascii=False, indent=2), encoding="utf-8")
-        raise ValueError("No supported fontless-vector two-staff systems found; see probe.json. Scanned PDFs still require the visual workflow")
-    rulebook = RuleBook(args.rules)
+    doc, pages, warnings = prepare(args.pdf, out, write_atoms=True)
     metadata = {"title": args.title or Path(args.pdf).stem, "artist": args.artist or "",
                 "program": 0, "staves": ["treble", "bass"]}
-    model = build_score_model(pages, rulebook, metadata)
-    model["warnings"] = warnings + model["warnings"]
-    if args.meter != "auto":
-        model["warnings"].extend(infer_meters(model["bars"], args.meter))
+    smufl_pages = [p for p in pages if p["kind"] == "smufl-text-pdf"]
+    if smufl_pages and len(smufl_pages) == len(pages):
+        model = smufl.extract_model(args.pdf, doc, metadata)
+        tool = "pdf_transcribe.py/smufl-1"
+        if args.meter != "auto":
+            for bar in model["bars"]:
+                bar["time"] = args.meter
+            model["warnings"].append(f"--meter {args.meter} overrides the printed time signatures")
+    else:
+        supported = [p for p in pages if p["kind"] == "fontless-vector" and p["systems"]]
+        if not supported:
+            probe = _probe_data(args.pdf, pages, warnings)
+            (out / "probe.json").write_text(json.dumps(probe, ensure_ascii=False, indent=2), encoding="utf-8")
+            raise ValueError("No supported two-staff systems found; see probe.json. Scanned PDFs still require the visual workflow")
+        if smufl_pages:
+            warnings.append(f"{len(smufl_pages)} SMuFL text-layer pages ignored (mixed document)")
+        rulebook = RuleBook(args.rules)
+        model = build_score_model(pages, rulebook, metadata)
+        model["warnings"] = warnings + model["warnings"]
+        if args.meter != "auto":
+            model["warnings"].extend(infer_meters(model["bars"], args.meter))
+        extract_marks(model, pages, rulebook)
+        tool = "pdf_transcribe.py/1"
     if args.mode:
         for bar in model["bars"]:
             bar["key"]["mode"] = args.mode
-    extract_marks(model, pages, rulebook)
     if args.tempo:
         if model["tempo"]:
             model["warnings"].append("Detected tempo marks kept; --tempo only supplies a missing initial tempo")
         else:
             model["tempo"] = [{"bar": 1, "bpm": args.tempo}]
     model["source"] = {"path": str(Path(args.pdf).resolve()), "sha256": _sha256(args.pdf), "pages": len(pages)}
-    model["provenance"] = {"tool": "pdf_transcribe.py/1", "rules": str(Path(args.rules).resolve()),
-                           "rules_sha256": _sha256(args.rules)}
+    if tool == "pdf_transcribe.py/smufl-1":
+        model["provenance"] = {"tool": tool, "rules": "scripts/pdfscore/smufl.py (SMuFL text layer + vector geometry)"}
+    else:
+        model["provenance"] = {"tool": tool, "rules": str(Path(args.rules).resolve()),
+                               "rules_sha256": _sha256(args.rules)}
     if not model["tempo"]:
         model["warnings"].append("No tempo detected; set meta tempo before building (builder defaults to 120 with a warning)")
     audit = validate_model(model)
@@ -117,11 +144,20 @@ def command_extract(args):
     (out / "audit.json").write_text(json.dumps(audit, ensure_ascii=False, indent=2), encoding="utf-8")
     (out / "proposals.json").write_text(json.dumps(model["proposals"], ensure_ascii=False, indent=2), encoding="utf-8")
     notes = sum(len(e["notes"]) for b in model["bars"] for events in b["staff"].values() for e in events if e["kind"] == "note")
-    print(json.dumps({"bars": len(model["bars"]), "notes": notes, "ties": len(model["ties"]),
-                      "dynamics": len(model["dynamics"]), "pedal_markers": len(model["pedals"]),
+    print(json.dumps({"tool": tool, "bars": len(model["bars"]), "notes": notes, "ties": len(model["ties"]),
+                      "slurs": len(model.get("slurs", [])),
+                      "dynamics": len(model["dynamics"]), "hairpins": len(model["hairpins"]),
+                      "ottavas": len(model["ottavas"]), "arpeggios": len(model["arpeggios"]),
+                      "pedal_markers": len(model["pedals"]), "tempo": len(model["tempo"]),
+                      "fermatas": len(model["master"].get("fermatas", [])),
+                      "text_marks": len(model.get("text_marks", [])),
+                      "unsupported_marks": len(model.get("unsupported_marks", [])),
                       "tick_errors": len(audit["errors"]), "warnings": len(audit["warnings"]),
                       "unclassified_clusters": len(model["proposals"]),
                       "model": str(out / "score.json"), "audit": str(out / "audit.json")}, ensure_ascii=False))
+    if audit["errors"]:
+        for error in audit["errors"][:8]:
+            print("  ERROR " + error, file=sys.stderr)
     return 0 if audit["pass"] else 2
 
 

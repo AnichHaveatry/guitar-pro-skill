@@ -1,8 +1,9 @@
 # PDF / image score transcription
 
 Use the deterministic tools first. Rewrite a parser only after `probe` proves that the source needs a
-new extractor. The supported automatic path is **fontless vector PDFs with two-staff systems**.
-Scanned pages still use the visual workflow at the end of this document.
+new extractor. Two automatic paths share the same commands and model contract: **SMuFL text-layer
+PDFs** (music-font text, e.g. MuseScore 3.x exports) and **fontless vector PDFs with two-staff
+systems**. Scanned pages use the optional Audiveris draft path or the visual workflow below.
 
 ## Pipeline and gates
 
@@ -62,12 +63,38 @@ Local PASS does not prove Guitar Pro playback.
 
 ### Gate 1 — choose the source path
 
+- `smufl-text-pdf` (every page has a SMuFL music-font text layer): `extract` reads glyph codes and
+  vector geometry (`scripts/pdfscore/smufl.py`); continue automatically. Mixed documents fall back to
+  the other paths.
 - `fontless-vector`: continue automatically when staves/systems are detected.
-- `scanned-image`: use visual transcription below. OMR may supply a noisy cross-check, never the
-  unverified answer. The one surveyed TAB-capable OMR package had only about 59% full-pitch F1 on a
-  public piano-scan benchmark; Audiveris and oemer do not recognise TAB.
-- `text-or-mixed-pdf`, missing staves, or single-staff/ensemble layouts: stop the automatic build.
-  Prefer MusicXML when available, otherwise use a targeted extractor or the visual workflow.
+- `scanned-image`: use the optional OMR draft path below plus visual review. OMR supplies a noisy
+  draft, never the unverified answer. The one surveyed TAB-capable OMR package had only about 59%
+  full-pitch F1 on a public piano-scan benchmark; Audiveris and oemer do not recognise TAB.
+- `text-or-mixed-pdf` (not SMuFL), missing staves, or single-staff/ensemble layouts: stop the
+  automatic build. Prefer MusicXML when available, otherwise use a targeted extractor or the visual
+  workflow.
+
+### SMuFL text-layer path: coverage and limits
+
+Read automatically: noteheads (incl. grace heads), rests, stems/beams/flags → durations; dots;
+tuplets (bracket, beam group, or inferred from the meter); ties and slurs from vector curves;
+accidentals from key signature and per-bar state; clefs, keys, time signatures; dynamics `ppp`–`fff`,
+hairpins, ottavas, arpeggios, pedals, fermatas, tempo and text marks; note articulations `staccato`
+and `accent` (`normal`/`heavy`/`tenuto`); `master` repeat start/end, alternate endings, double bars
+and fermatas.
+
+Limits — read the extractor `warnings` first; each is a review item, not a success:
+
+- One voice per staff. When notes overlap in a bar (overfull) shorter events are dropped; underfull
+  bars are padded with rests. Both are warned per bar — check two-voice density bars in the source.
+- Grace beats consume 0 ticks; small rests are ignored; supported dynamics stop at `ppp`–`fff`.
+  Articulations other than staccato/accent/tenuto and other unsupported marks go to
+  `unsupported_marks`.
+- Unmatched augmentation dots, stems without noteheads, unresolved arcs and endings without a number
+  label are counted in warnings. A mid-bar clef change keeps one clef per bar (`midbar_clefs`); a
+  mid-system key change is kept with a warning.
+- `master` is filled automatically here; spot-check repeats and endings against the source when they
+  matter.
 
 ### Gate 2 — close the model before building
 
@@ -85,9 +112,10 @@ Resolve in this order:
    slurs or extraction errors. Review cross-system ties globally.
 4. **Unclassified clusters.** Classify recurring shapes that affect notes, rhythm, clefs,
    accidentals or marks. Header/title text may remain unclassified.
-5. **Explicit uncertainty.** Repeats/endings, double bars, fermatas, renderer-specific glyphs and
-   marks without reliable detectors stay warnings; `master` is not detected. Record them; do not
-   silently invent semantics.
+5. **Explicit uncertainty.** On the fontless-vector path `master` repeats/endings/fermatas are not
+   detected and stay review work; the SMuFL path fills `master` but is not proof. Renderer-specific
+   glyphs and marks without reliable detectors stay warnings. Record them; do not silently invent
+   semantics.
 
 ### Faithful-reading rules
 
@@ -181,6 +209,9 @@ For multi-page visual review or independent rule investigations, use `references
 Keep calibration, global assembly, shared-model edits and GP building in the main agent. Subagents
 return short summaries and file paths, not raw transcripts or full JSON.
 
+- Keep the main session context under roughly 150k tokens. When a job would pass it (many pages, page
+  images, repeated audit dumps), move page review, overlay reading and per-system audits to subagents
+  (`references/pdf-subagents.md`) and keep only their JSON summaries and file paths here.
 - Execute tools instead of reading their source into context.
 - Read audit summaries and only the flagged bars/clusters; avoid bulk-loading `score.json` or atoms.
 - Create overlays for flagged systems, not automatically for the whole score.
@@ -189,6 +220,40 @@ return short summaries and file paths, not raw transcripts or full JSON.
   Split a long visual-review phase into fresh subagents/sessions before the main context becomes slow.
 - After two unsuccessful passes on the same marginal detail, stop hypothesis-free source diving.
   Deliver the usable artifact with an explicit unresolved item instead of hiding the uncertainty.
+
+## OMR draft path (Audiveris MusicXML)
+
+For scanned pages or non-SMuFL PDFs, with an Audiveris 5.11+ installation available. Run Audiveris as
+an external process (AGPL-3.0; never copy its code or link it from the skill): set `AUDIVERIS_BIN` to
+its launcher (a command or a launcher script that sets the jar classpath and `TESSDATA_PREFIX`), or
+have `audiveris` on PATH; Java 21+ is required. Without a launcher the wrapper exits with code 3.
+
+```powershell
+bash scripts/omr_audiveris.sh work/scan.pdf --out work/omr/run  # prints the exported .mxl path (images: one per page)
+python -I scripts/omr_mxl_model.py work/omr/run/scan.mxl -o work/transcription/score.json
+python -I scripts/pdf_transcribe.py audit work/transcription/score.json
+node scripts/gp_from_pdf_model.mjs work/transcription/score.json -o out.gp
+node scripts/gp_verify.mjs out.gp
+python -I scripts/pdf_gp_audit.py out.gp work/transcription/score.json
+```
+
+The converter never hides OMR errors; every repair is in `warnings` (and unrepresentable marks in
+`unsupported_marks`). Read them before opening the `.gp`:
+
+- OCR credits/lyrics/words are dropped; the title defaults to the file stem (`--title` overrides it).
+- One voice per staff: voices are merged when their combined length fits the bar, otherwise the voice
+  with the most notes wins and the others are omitted with counts.
+- Durations come from `<type>`, dots and tuplets; values Guitar Pro cannot hold (double dots, 128ths,
+  256ths, odd Audiveris durations) are re-quantized to the 64th and split into tied pieces. Event `x`
+  coordinates are synthetic, not source positions.
+- Overfull bars lose trailing events; underfull bars gain rests. The printed measure is not trusted.
+- Dynamics, hairpins, ottava, arpeggio, fermatas, tempo, repeats and double bars are mapped to the
+  model. OMR ending brackets are dropped by default (`--keep-endings` keeps them). Unclosed hairpins,
+  ottavas and pedals are closed at the next mark or bar end with a warning.
+- The model then passes tick validation, `gp_verify` and `pdf_gp_audit` by construction. Those gates
+  prove the GP file matches the draft model, not that the draft matches the score: review every
+  warning and the flagged bars against source crops (OMR commonly drops voices, shifts bars, misreads
+  meters and pitches), and use the visual workflow below for the accepted reading.
 
 ## Scanned-image fallback
 

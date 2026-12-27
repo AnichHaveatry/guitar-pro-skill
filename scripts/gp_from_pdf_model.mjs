@@ -10,6 +10,7 @@ const DUR = { whole: M.Duration.Whole, half: M.Duration.Half, quarter: M.Duratio
 const TICKS = { whole: 3840, half: 1920, quarter: 960, eighth: 480, '16th': 240, '32nd': 120, '64th': 60 };
 const DYN = { ppp: M.DynamicValue.PPP, pp: M.DynamicValue.PP, p: M.DynamicValue.P, mp: M.DynamicValue.MP, mf: M.DynamicValue.MF, f: M.DynamicValue.F, ff: M.DynamicValue.FF, fff: M.DynamicValue.FFF };
 const CLEF = { treble: M.Clef.G2, bass: M.Clef.F4 };
+const ACCENTUATION = { normal: M.AccentuationType.Normal, heavy: M.AccentuationType.Heavy, tenuto: M.AccentuationType.Tenuto };
 
 function ticksOf(event) {
   if (event.grace) return 0;
@@ -128,8 +129,10 @@ for (const sourceBar of model.bars) {
           const note = new M.Note();
           note.octave = Math.floor(midi / 12);
           note.tone = ((midi % 12) + 12) % 12;
+          if (sourceNote.staccato) note.isStaccato = true;
+          if (sourceNote.accent) note.accentuated = ACCENTUATION[sourceNote.accent] ?? M.AccentuationType.Normal;
           beat.addNote(note);
-          refs.push({ midi, x: sourceNote.cx, note });
+          refs.push({ midi, written: sourceNote.midi, x: sourceNote.cx, note });
         }
         if (ottava) beat.ottava = ottava === 'down' ? M.Ottavia._8vb : M.Ottavia._8va;
         if (arpeggioAt.has(`${sourceBar.no}:${staffName}:${eventIndex}`)) {
@@ -165,12 +168,14 @@ for (const staffName of ['treble', 'bass']) {
 
 let tieCount = 0;
 for (const tie of model.ties || []) {
-  const find = (ref) => (noteRefs.get(`${ref.bar}:${ref.staff}`) || []).find(n => n.midi === ref.midi && Math.abs(n.x - ref.x) < 2);
+  const find = (ref) => (noteRefs.get(`${ref.bar}:${ref.staff}`) || []).find(n => n.written === ref.midi && Math.abs(n.x - ref.x) < 2);
   const source = find(tie.from);
   const destination = find(tie.to);
   if (!source || !destination) throw new Error(`Tie not found: ${JSON.stringify(tie)}`);
   source.note.tieDestination = destination.note;
   destination.note.isTieDestination = true;
+  // alphaTab re-links a tie destination to the nearest earlier note of the same pitch unless the origin is explicit.
+  destination.note.tieOrigin = source.note;
   tieCount++;
 }
 
@@ -193,8 +198,12 @@ for (const [barNumber, markers] of pedalsByBar) {
   }
 }
 
-const tempoMarks = model.tempo?.length ? model.tempo : [{ bar: 1, bpm: 120 }];
+const tempoMarks = [...(model.tempo?.length ? model.tempo : [{ bar: 1, bpm: 120 }])];
 if (!model.tempo?.length) console.warn('WARN: no tempo in model; using 120 BPM');
+else if (!tempoMarks.some(t => t.bar === 1)) {
+  tempoMarks.unshift({ bar: 1, bpm: 120 });
+  console.warn('WARN: model has no tempo at bar 1; initial 120 BPM added before the first printed tempo');
+}
 for (const tempo of tempoMarks) {
   score.masterBars[tempo.bar - 1].tempoAutomations.push(M.Automation.buildTempoAutomation(false, 0, tempo.bpm, 2));
 }
@@ -207,25 +216,30 @@ for (const item of master.fermatas || []) {
   const fermata = new M.Fermata();
   fermata.type = M.FermataType[item.type || 'Medium'];
   fermata.length = 0.5;
-  score.masterBars[item.bar - 1].addFermata(0, fermata);
+  score.masterBars[item.bar - 1].addFermata(item.offset || 0, fermata);
 }
 
 // Source spelling: alphaTab spells every pitch from the key signature, so notes the source writes
 // enharmonically (B#, E#, F##, ...) come out as C, F, G. Rewrite ConcertPitch/TransposedPitch of every
 // note from the model's own letter/acc/oct; double sharp is written "x" as Guitar Pro does.
 function patchModelSpelling(xml, model) {
-  const spelling = new Map();
+  // Notes are listed per (bar, staff) in the same order alphaTab exported them, so the same written
+  // pitch can carry different spellings within one bar (e.g. Ab then G#).
+  const spellingList = new Map();
   for (const bar of model.bars) {
     for (const staff of ['treble', 'bass']) {
+      const list = [];
       for (const event of bar.staff[staff]) {
         if (event.kind !== 'note') continue;
         for (const note of event.notes || []) {
           if (!note.letter || !Number.isInteger(note.acc) || !Number.isInteger(note.oct)) continue;
-          spelling.set(`${bar.no}:${staff}:${note.midi}`, note);
+          list.push({ midi: note.midi, note });
         }
       }
+      spellingList.set(`${bar.no}:${staff}`, list);
     }
   }
+  const spellingCursor = new Map();
   const bars = new Map();
   for (const m of xml.matchAll(/<Bar id="(\d+)">([\s\S]*?)<\/Bar>/g)) bars.set(m[1], m[2]);
   const voices = new Map();
@@ -264,8 +278,13 @@ function patchModelSpelling(xml, model) {
     const midiM = /<Property name="Midi"><Number>(\d+)<\/Number><\/Property>/.exec(body);
     if (!midiM) return whole;
     const written = Number(midiM[1]) - ref.shift;
-    const note = spelling.get(`${ref.barNo}:${ref.staff}:${written}`);
-    if (!note) return whole;
+    const key = `${ref.barNo}:${ref.staff}`;
+    const list = spellingList.get(key) || [];
+    let at = spellingCursor.get(key) || 0;
+    while (at < list.length && list[at].midi !== written) at++;
+    if (at >= list.length) return whole;
+    const note = list[at].note;
+    spellingCursor.set(key, at + 1);
     const acc = ACC[String(note.acc)];
     const pitch = (octaveField) => `<Pitch><Step>${note.letter}</Step><Accidental>${acc}</Accidental><Octave>${octaveField}</Octave></Pitch>`;
     let next = body.replace(/(<Property name="ConcertPitch">)[\s\S]*?(<\/Property>)/, `$1${pitch(note.oct + 1 + ref.shift / 12)}$2`);

@@ -1,7 +1,7 @@
 ---
 name: guitar-pro
 license: MIT
-description: Read, generate, edit, verify and preview Guitar Pro 7/8 (.gp) scores — guitar tablature and non-stringed piano tracks — with techniques including bends, slides, hammer-on/pull-off, tapping, natural/artificial harmonics, palm mute, let ring, vibrato, grace notes, dead notes, ties, arpeggio, brush/strum, tuplets. Converts MusicXML / alphaTex / legacy GP into .gp, transcribes supported fontless-vector PDF scores through reusable tools and normalized glyph rules, and checks correctness. Use whenever the user asks to create, inspect, edit, transcribe, arrange for guitar, or validate a Guitar Pro score (GP7/GP8, .gp), or mentions 吉他谱、六线谱、Guitar Pro、TAB 谱、钢琴谱、扒谱、改编成吉他谱.
+description: Read, generate, edit, verify and preview Guitar Pro 7/8 (.gp) scores — guitar tablature and non-stringed piano tracks — with techniques including bends, slides, hammer-on/pull-off, tapping, natural/artificial harmonics, palm mute, let ring, vibrato, grace notes, dead notes, ties, arpeggio, brush/strum, tuplets. Converts MusicXML / alphaTex / legacy GP into .gp, transcribes supported PDF scores (SMuFL text-layer and fontless-vector) through reusable tools and normalized glyph rules, optionally normalizes Audiveris OMR MusicXML drafts, and checks correctness. Use whenever the user asks to create, inspect, edit, transcribe, arrange for guitar, or validate a Guitar Pro score (GP7/GP8, .gp), or mentions 吉他谱、六线谱、Guitar Pro、TAB 谱、钢琴谱、扒谱、改编成吉他谱.
 ---
 
 # guitar-pro
@@ -34,7 +34,9 @@ Scripts live in `scripts/` (resolve relative to this SKILL.md):
 | `scripts/gp_compile.mjs <input> -o <out.gp> [--dump-tex] [--quiet]` | Compile IR JSON / alphaTex / MusicXML / GP → `.gp`, then auto-verify |
 | `scripts/gp_verify.mjs <file.gp> [--expect ir.json] [--render out.svg] [--width N]` | Structural invariants, IR event diff, headless SVG preview |
 | `scripts/gp_lib.mjs` | Shared library (import from custom scripts when needed): IR/GPIF conversion, `postProcessGpif`, `postProcessPianoGpif` (non-stringed piano tracks), `applyGpRsePatch` (GP8 piano playback fix), `makeSettings`, rendering |
-| `scripts/pdf_transcribe.py` | PDF probe, fontless-vector extraction, model audit and source overlays; uses `data/glyph-rules.json` |
+| `scripts/pdf_transcribe.py` | PDF probe and model extraction (SMuFL text-layer and fontless-vector two-staff PDFs), model audit and source overlays |
+| `scripts/omr_audiveris.sh <pdf\|png> --out <dir>` | Optional: run an installed Audiveris 5.11+ (`AUDIVERIS_BIN`) as an external process and export a draft `.mxl` |
+| `scripts/omr_mxl_model.py <file.mxl> -o score.json` | Convert an Audiveris MusicXML draft into `guitar-pro-pdf-score/1`; every repair is listed in `warnings` |
 | `scripts/gp_from_pdf_model.mjs <score.json> -o <out.gp>` | Build a two-staff non-stringed GP from `guitar-pro-pdf-score/1`; rejects invalid tick sums |
 | `scripts/pdf_gp_audit.py <file.gp> <score.json>` | Independent GPIF diff for both staves, pitches, marks, ties, pedals, tempo and playback positions |
 | `scripts/gp_render_pages.mjs <in.gp> [prefix] [width]` | Render every GP page to SVG and, with resvg available, PNG |
@@ -95,11 +97,15 @@ the source file used RSE/audio.
   track name afterwards via IR if the target must be a guitar).
 - MIDI: not imported directly. Convert MIDI → MusicXML first (music21 or MuseScore), then compile.
 - Images / PDF: start with `python -I scripts/pdf_transcribe.py probe score.pdf --out work/probe` and
-  follow `references/pdf-transcription.md`. Supported fontless-vector two-staff scores use the reusable
-  `extract → model audit → gp_from_pdf_model → gp_verify → pdf_gp_audit` pipeline; scanned images use
-  structured visual transcription with tick assertions. Keep glyph rules in `data/glyph-rules.json`
-  and job-specific discoveries in the job's proposal file; do not rewrite the extractor per score.
-  OMR packages are only rough drafts (the surveyed TAB-capable option is ≈ 59% accurate).
+  follow `references/pdf-transcription.md`. `smufl-text-pdf` pages (music-font text layer) and
+  `fontless-vector` two-staff scores both go automatically through the reusable
+  `extract → model audit → gp_from_pdf_model → gp_verify → pdf_gp_audit` pipeline; the SMuFL path also
+  fills repeats, endings, double bars, fermatas and tempo. For scanned pages and non-SMuFL PDFs an
+  optional Audiveris draft (`scripts/omr_audiveris.sh` → `scripts/omr_mxl_model.py` → the same build and
+  audit chain) yields a buildable draft plus a per-bar issue list, then flagged bars are reviewed
+  visually with tick assertions. Keep glyph rules in `data/glyph-rules.json` and job-specific
+  discoveries in the job's proposal file; do not rewrite the extractor per score. OMR packages are only
+  rough drafts (the surveyed TAB-capable option is ≈ 59% accurate).
 - Placing transcribed notes on the fretboard (guitar melody, single line, or any guitar staff →
   TAB): choose `string`/`fret` with `references/fretboard-fingering.md` — check the clef/octave
   first (a treble‑8va clef can push the melody beyond the guitar: ask the user instead of
@@ -184,11 +190,13 @@ quantisations (bend middle offsets, grace-beat duration) are reported as warning
 - Compile supports 1 track and 1 voice per bar; `gp_read` reads up to 4 voices and multiple tracks.
 - No RSE soundbank, effects, backing audio, lyrics, chord diagrams, repeats/endings, or GP8-specific
   view state. Reading existing files preserves none of that in the recompiled output.
-- PDF automation currently supports fontless-vector two-staff systems and the rules present in
-  `data/glyph-rules.json`. Other layouts, scanned-image OMR and MIDI import are not automated;
-  alphaTab reads MusicXML, alphaTex, Capella, TablEdit, GP3–GP8. TablEdit/Capella are untested here.
-  Unclassified marks, mid-bar clef changes (one clef per bar) and `master` repeats/endings/fermatas
-  require review; do not claim full-source fidelity merely because the generated file passes
-  structural checks.
+- PDF automation supports two automatic source kinds: SMuFL text-layer PDFs (one voice per staff;
+  overlapping voices in a bar are trimmed with warnings, unsupported marks go to `unsupported_marks`)
+  and fontless-vector two-staff systems with the rules in `data/glyph-rules.json`. Scanned images and
+  non-SMuFL PDFs need an optional external Audiveris install for a rough draft, then visual review;
+  MIDI import is not automated. alphaTab reads MusicXML, alphaTex, Capella, TablEdit, GP3–GP8;
+  TablEdit/Capella are untested here. Unclassified marks, mid-bar clef changes (one clef per bar),
+  mid-system key changes and every extractor warning require review; do not claim full-source
+  fidelity merely because the generated file passes structural checks.
 - Non-stringed (piano) tracks are built with the alphaTab model + `postProcessPianoGpif`, not with
   `gp_compile` (which is stringed-only). Playback in Guitar Pro cannot be verified locally.

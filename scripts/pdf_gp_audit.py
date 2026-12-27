@@ -111,6 +111,23 @@ def audit(gp_path, model):
         accidental_count = int(text(masterbar, "Key/AccidentalCount", "0"))
         if accidental_count != expected_bar["key"]["accidentals"]:
             errors.append(f"bar {expected_bar['no']}: key accidentals {accidental_count} != {expected_bar['key']['accidentals']}")
+        actual_fermatas = []
+        for f in masterbar.findall("Fermatas/Fermata"):
+            frac = text(f, "Offset", "0/1") or "0/1"
+            try:
+                if "/" in frac:
+                    num, den = frac.split("/")
+                    fticks = round(int(num) * 960 / int(den))
+                else:
+                    fticks = round(float(frac) * 960)
+            except (ValueError, ZeroDivisionError):
+                fticks = -1
+            actual_fermatas.append((fticks, text(f, "Type", "Medium")))
+        expected_fermatas = sorted((f.get("offset", 0), f.get("type", "Medium"))
+                                   for f in (model.get("master", {}).get("fermatas") or [])
+                                   if f["bar"] == expected_bar["no"])
+        if sorted(actual_fermatas) != expected_fermatas:
+            errors.append(f"bar {expected_bar['no']}: fermatas {sorted(actual_fermatas)} != {expected_fermatas}")
         bar_ids = text(masterbar, "Bars", "").split()
         if len(bar_ids) != 2:
             errors.append(f"bar {expected_bar['no']}: expected two staff bars, got {bar_ids}")
@@ -121,7 +138,14 @@ def audit(gp_path, model):
             if text(bar, "Clef") != expected_clef:
                 errors.append(f"bar {expected_bar['no']} {staff}: clef {text(bar, 'Clef')} != {expected_clef}")
             voice_ids = text(bar, "Voices", "").split()
+            expected_events = expected_bar["staff"][staff]
             if not voice_ids or voice_ids[0] == "-1":
+                # alphaTab/GP write a staff bar that holds only rests as an empty voice (full-bar rest)
+                if expected_events and all(e["kind"] == "rest" for e in expected_events):
+                    num, den = [int(v) for v in expected_bar["time"].split("/")]
+                    if sum(model_ticks(e) for e in expected_events) == 3840 * num // den:
+                        stats["beats"] += len(expected_events)
+                        continue
                 errors.append(f"bar {expected_bar['no']} {staff}: empty voice")
                 continue
             actual_beats = [beats[bid] for bid in text(voices[voice_ids[0]], "Beats", "").split()]
@@ -134,16 +158,18 @@ def audit(gp_path, model):
                 stats["beats"] += 1
                 total += beat_ticks(beat)
                 rhythm = rhythms[beat.find("Rhythm").get("ref")]
-                if rhythm["note"] != DUR_NAME[event["dur"]]:
-                    errors.append(f"bar {expected_bar['no']} {staff} beat {event_index}: duration {rhythm['note']} != {event['dur']}")
-                if rhythm["dots"] != event.get("dots", 0):
-                    errors.append(f"bar {expected_bar['no']} {staff} beat {event_index}: dots mismatch")
-                tuplet = rhythm["tuplet"]
-                if event.get("tuplet"):
-                    if not tuplet or [int(tuplet["num"]), int(tuplet["den"])] != event["tuplet"]:
-                        errors.append(f"bar {expected_bar['no']} {staff} beat {event_index}: tuplet mismatch")
-                elif tuplet:
-                    errors.append(f"bar {expected_bar['no']} {staff} beat {event_index}: unexpected tuplet")
+                if not event.get("grace"):
+                    # grace beats are written with a fixed grace note value (16th / 8th), not the model's duration
+                    if rhythm["note"] != DUR_NAME[event["dur"]]:
+                        errors.append(f"bar {expected_bar['no']} {staff} beat {event_index}: duration {rhythm['note']} != {event['dur']}")
+                    if rhythm["dots"] != event.get("dots", 0):
+                        errors.append(f"bar {expected_bar['no']} {staff} beat {event_index}: dots mismatch")
+                    tuplet = rhythm["tuplet"]
+                    if event.get("tuplet"):
+                        if not tuplet or [int(tuplet["num"]), int(tuplet["den"])] != event["tuplet"]:
+                            errors.append(f"bar {expected_bar['no']} {staff} beat {event_index}: tuplet mismatch")
+                    elif tuplet:
+                        errors.append(f"bar {expected_bar['no']} {staff} beat {event_index}: unexpected tuplet")
                 if (beat.find("GraceNotes") is not None) != bool(event.get("grace")):
                     errors.append(f"bar {expected_bar['no']} {staff} beat {event_index}: grace mismatch")
                 note_ids = [nid for nid in text(beat, "Notes", "").split() if nid]
@@ -170,8 +196,11 @@ def audit(gp_path, model):
                     errors.append(f"bar {expected_bar['no']} {staff} beat {event_index}: note count mismatch")
                     continue
                 actual_midis = []
+                actual_masks = []
                 for note_id in note_ids:
                     note = notes[note_id]
+                    accent = note.find("Accent")
+                    actual_masks.append(int(accent.text) if accent is not None and (accent.text or "").strip() else 0)
                     props = properties(note)
                     try:
                         midi = int(props["Midi"][1])
@@ -205,12 +234,17 @@ def audit(gp_path, model):
                     tie = note.find("Tie")
                     if tie is not None:
                         if tie.get("origin") == "true":
-                            actual_ties.append(("from", expected_bar["no"], staff, midi))
+                            actual_ties.append(("from", expected_bar["no"], staff, midi - shift))
                         if tie.get("destination") == "true":
                             actual_ties.append(("to", expected_bar["no"], staff, midi - shift))
                 expected_midis = sorted(note["midi"] + shift for note in event["notes"])
                 if sorted(actual_midis) != expected_midis:
                     errors.append(f"bar {expected_bar['no']} {staff} beat {event_index}: Midi {sorted(actual_midis)} != {expected_midis}")
+                accent_bits = {None: 0, "normal": 8, "heavy": 4, "tenuto": 16}
+                expected_masks = sorted((1 if note.get("staccato") else 0) | accent_bits.get(note.get("accent"), 0)
+                                        for note in event["notes"])
+                if sorted(actual_masks) != expected_masks:
+                    errors.append(f"bar {expected_bar['no']} {staff} beat {event_index}: Accent bits {sorted(actual_masks)} != {expected_masks}")
             expected_total = sum(model_ticks(event) for event in expected_events)
             if total != expected_total:
                 errors.append(f"bar {expected_bar['no']} {staff}: GPIF ticks {total} != model {expected_total}")
@@ -219,7 +253,11 @@ def audit(gp_path, model):
         expected_ties.append(("from", tie["from"]["bar"], tie["from"]["staff"], tie["from"]["midi"]))
         expected_ties.append(("to", tie["to"]["bar"], tie["to"]["staff"], tie["to"]["midi"]))
     if sorted(actual_ties) != sorted(expected_ties):
-        errors.append(f"tie flags differ: actual {len(actual_ties)}, expected {len(expected_ties)}")
+        from collections import Counter
+        missing = sorted((Counter(expected_ties) - Counter(actual_ties)).elements())
+        extra = sorted((Counter(actual_ties) - Counter(expected_ties)).elements())
+        errors.append(f"tie flags differ: actual {len(actual_ties)}, expected {len(expected_ties)}; "
+                      f"missing {missing[:4]}, extra {extra[:4]}")
     actual_pedals = []
     for automation in root.findall("./Tracks/Track/Automations/Automation"):
         if text(automation, "Type") == "SustainPedal":
@@ -233,7 +271,9 @@ def audit(gp_path, model):
             if actual[0] != expected[0] or abs(actual[1] - expected[1]) > 0.002 or actual[2] != expected[2]:
                 errors.append(f"pedal mismatch {actual} != {expected}")
     actual_tempos = [(int(text(a, "Bar")), text(a, "Value")) for a in root.findall("./MasterTrack/Automations/Automation") if text(a, "Type") == "Tempo"]
-    expected_tempos = model.get("tempo") or [{"bar": 1, "bpm": 120}]
+    expected_tempos = list(model.get("tempo") or [])
+    if not any(t["bar"] == 1 for t in expected_tempos):
+        expected_tempos.insert(0, {"bar": 1, "bpm": 120})  # builder inserts an initial 120 when none is printed at bar 1
     if len(actual_tempos) != len(expected_tempos):
         errors.append(f"tempo count {len(actual_tempos)} != {len(expected_tempos)}")
     else:
