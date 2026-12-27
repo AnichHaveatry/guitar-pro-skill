@@ -227,7 +227,12 @@ Resolve in this order:
   the value only, without its label (`n-buna`, not `作曲: n-buna`). Use the `extract` flags
   `--title --artist --subtitle --album --music (--composer) --words (--lyricist) --copyright --tab
   --instructions --notices`, or edit `meta` in `score.json` before building. Leave a field empty
-  when the source does not print it; `title` otherwise defaults to the file stem.
+  when the source does not print it; `title` otherwise defaults to the file stem. One printed
+  credit fills one field: Guitar Pro's header centres title/artist/subtitle/album and sets
+  words/music at the right below them, so an unlabeled name at the upper right under the title
+  (often with an `Arr. …` line beneath it) is the composer (`music`) only — the artist is the
+  centred line under the title, so leave `artist` empty when no such line is printed instead of
+  copying the right-hand name into both fields.
 - **Sustain pedal range** runs from the leftmost `Ped.` text to the right end-hook of its line; every
   note framed inside gets the pedal. Place it in beats, never as a fraction of the bar's x width —
   engraved spacing is uneven, so a width ratio starts the pedal mid-beat (schema `pedals` gives the
