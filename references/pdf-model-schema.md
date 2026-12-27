@@ -116,8 +116,10 @@ rest; prove it against the source.
   marker belongs to the lower staff. Positions are beat positions, not bar-width proportions: the
   `Ped.` text x and the line's end-hook x are mapped onto the beat ticks of that bar using the
   notehead x anchors of both staves. The press lands on the first beat whose leftmost note starts at
-  or right of the text (1 staff space tolerance); the release lands on the start of the next beat
-  after the last note under the line, or `0.999` when the line reaches the bar end. A release and
+  or right of the text; a `Ped.` printed after a bar's last note and before the barline presses the
+  next bar at ratio 0.0. The release lands on the start of the next beat after the last note under
+  the line, or `0.999` when the line reaches the bar end — a hook overlapping or abutting the last
+  notehead still covers it (boundary rules: `pdf-transcription.md`, "Sustain pedal range"). A release and
   the next press on the same beat (pedal change) are merged into one continuous pedal: Guitar Pro
   keeps one automation per position and cannot re-press there, while every note between the two
   spans stays covered. To keep an audible re-press, write `up` at `ratio − 0.001` and `down` at the

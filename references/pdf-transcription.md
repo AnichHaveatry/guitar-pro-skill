@@ -245,6 +245,15 @@ Resolve in this order:
   lines end at the same hook, it is a re-press: write the first press, then release at
   `ratio − 0.001` and press again at the beat ratio (a release and press at the same ratio collapse
   in alphaTab and one marker is lost), then the final release.
+  Two boundaries decide whether the note beside the text or the hook is pedalled:
+  - A `Ped.` printed in the gap after a bar's last note (to the right of that note, before the
+    barline) is engraved for the **next** bar: press at that bar's ratio 0.0. Match a note to the
+    text only by `note_x ≥ text_x`; do not pull the press back onto the trailing note of the
+    previous bar with a tolerance.
+  - A release hook that overlaps or abuts the last notehead (at or right of its left edge) covers
+    that note — release at `0.999` (bar end). Only a hook standing clearly left of the last
+    notehead with a visible gap excludes it — release on that note's onset beat ratio. Judge this on
+    a high-zoom crop: the engraved hook often sits a few pixels left of the notehead's centre.
 - **Cresc./dim. word-line range** works like the sustain pedal: it runs from the leftmost word
   letter (`cresc.` / `dim.` / `decresc.`) to the right end of the dashed line, and every event
   framed inside on **both staves** belongs to it — the first beats before the dashes start and the
