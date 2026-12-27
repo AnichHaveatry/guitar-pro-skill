@@ -12,6 +12,36 @@ already installed next to these scripts; if `node_modules` is missing run `npm i
 root once). PDF tools additionally require Python 3.10+ with PyMuPDF and Pillow
 (`python -m pip install -r requirements-pdf.txt`). Install them only when missing.
 
+## Work on a job copy of the toolkit
+
+The installed `scripts/` and `data/` are the clean source of this skill; leave them untouched while
+a job runs. Start every job that runs these tools by copying the toolkit into the job directory and
+run everything from that copy:
+
+```powershell
+python -I <skill>/scripts/job_copy.py <job-dir>
+```
+
+It creates `<job-dir>/toolkit/` with `scripts/`, `data/` and a `node_modules` link (junction or
+symlink; copied if linking is not allowed). Run the tools as
+`python -I <job-dir>/toolkit/scripts/pdf_transcribe.py …` and `node <job-dir>/toolkit/scripts/…`,
+and write probe, extraction, model, preview and `.gp` output next to `toolkit/` in the job directory.
+
+- If a script, glyph rule or doc is wrong or missing for this score, edit the **job copy** freely and
+  keep going; keep each change small and note what it does and why. Never edit the installed skill
+  during the job.
+- At wrap-up run `python -I <skill>/scripts/job_copy.py <job-dir> --diff` (job copy vs installed
+  skill) and write a short change note: which files changed, what each change does, the evidence
+  that it was needed and verified, and any reusable lesson not yet written down. Present the note
+  and ask the user whether to update the skill.
+- Only after the user agrees: merge the changes into the installed skill, update its references and
+  tests (`selfcheck`), and for a repo-managed skill sync the repository, commit and push in the
+  same step. Until then the installed skill stays as it was.
+- Do this even when no job-copy file changed: a job that exposed a wrong rule, a missing mark or a
+  repeated workaround is the evidence for improving this skill. Everyone using this skill should
+  get this reminder at wrap-up, so the skill keeps improving instead of repeating the same
+  exploration.
+
 ## Two different jobs — do not mix them up
 
 - **Transcribe / convert a score faithfully** (转写、还原、转成 .gp): reproduce the source as it is —
@@ -26,10 +56,12 @@ root once). PDF tools additionally require Python 3.10+ with PyMuPDF and Pillow
   `references/arranging-rules.md`.
 - If the request is ambiguous, ask which of the two the user wants instead of guessing.
 
-Scripts live in `scripts/` (resolve relative to this SKILL.md):
+Scripts live in `scripts/` (resolve relative to this SKILL.md); run them from the job copy (see
+"Work on a job copy of the toolkit" above):
 
 | Script | Purpose |
 | --- | --- |
+| `scripts/job_copy.py <job-dir> [--diff]` | Copy `scripts/`, `data/` and a `node_modules` link into `<job-dir>/toolkit/`; `--diff` lists how the job copy differs from this skill at wrap-up |
 | `scripts/gp_read.mjs <file> [--json] [--bar N]` | Parse `.gp` / `.gpif` / `.gp3–.gp5` / `.gpx` / MusicXML → readable summary or IR JSON |
 | `scripts/gp_compile.mjs <input> -o <out.gp> [--dump-tex] [--quiet]` | Compile IR JSON / alphaTex / MusicXML / GP → `.gp`, then auto-verify |
 | `scripts/gp_verify.mjs <file.gp> [--expect ir.json] [--render out.svg] [--width N]` | Structural invariants, IR event diff, headless SVG preview |
@@ -96,7 +128,8 @@ the source file used RSE/audio.
   assigns string/fret for every note; instrumentation stays whatever the source says (set program /
   track name afterwards via IR if the target must be a guitar).
 - MIDI: not imported directly. Convert MIDI → MusicXML first (music21 or MuseScore), then compile.
-- Images / PDF: start with `python -I scripts/pdf_transcribe.py probe score.pdf --out work/probe` and
+- Images / PDF: create the job copy first (`python -I <skill>/scripts/job_copy.py <job-dir>`), then
+  start with `python -I <job-dir>/toolkit/scripts/pdf_transcribe.py probe score.pdf --out probe` and
   follow `references/pdf-transcription.md`. `smufl-text-pdf` pages (music-font text layer) and
   `fontless-vector` two-staff scores both go automatically through the reusable
   `extract → model audit → gp_from_pdf_model → gp_verify → pdf_gp_audit` pipeline; the SMuFL path also
@@ -165,6 +198,9 @@ layout and why the `Tuning` property must never be removed.
   user). Probe cheap, then batch-build. Never debug a 200-bar file one compile at a time.
 - Keep data in cheap editable form (structured text → JSON → generator script → GPIF/IR). Rebuild
   from the script after every fix instead of hand-patching the `.gp`.
+- Toolkit changes needed during the job go into the job copy (never the installed skill); list them
+  in the wrap-up change note and ask whether to merge them back (see "Work on a job copy of the
+  toolkit").
 - Make verification independent of the generator: assert tick totals per bar, cross-check against
   any raw extraction, build an expected IR and let `gp_verify --expect` diff every event. For PDF
   models also run `pdf_gp_audit`; use overlays/previews to investigate flagged regions rather than

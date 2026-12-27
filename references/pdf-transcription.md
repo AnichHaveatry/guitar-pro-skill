@@ -7,8 +7,13 @@ systems**. Scanned pages use the optional Audiveris draft path or the visual wor
 
 ## Pipeline and gates
 
-Run commands from the skill root. Keep generated data in a per-job directory; do not paste full
-atom/model JSON into the conversation.
+Create the job copy of the toolkit once (`python -I <skill>/scripts/job_copy.py <job>` →
+`<job>/toolkit/scripts`, `<job>/toolkit/data`, `<job>/toolkit/node_modules`) and run the commands
+below from `<job>` as `<job>/toolkit/scripts/...` (the paths below show the toolkit layout). Keep
+generated data in that job directory; do not paste full atom/model JSON into the conversation.
+Wrong or missing extraction behaviour is fixed in the job copy while the job runs; the installed
+skill is only updated after the wrap-up change note is approved (SKILL.md "Work on a job copy of
+the toolkit").
 
 ```powershell
 # 1. Classify the source and calibrate staves, systems and bar boundaries.
@@ -308,16 +313,18 @@ For every proposed rule:
 2. Normalize by the calibrated staff space; include curve/line counts and paint operator where useful.
 3. Record positive and negative evidence, plus the check that distinguishes it from lookalikes (for
    example inner ellipse, stem attachment, dot position, or tick total).
-4. Run extraction, model audit, GP build, independent GPIF audit, and `node scripts/selfcheck.mjs`.
-5. Merge into `data/glyph-rules.json` only when the user asks to update the skill or has explicitly
-   authorized learning mode for that task. Otherwise leave the proposal and offer it at wrap-up.
+4. Run extraction, model audit, GP build and independent GPIF audit on the job copy. After the
+   rule is merged into the installed skill, run `node <skill>/scripts/selfcheck.mjs`.
+5. During the job add the rule to the job copy's `data/glyph-rules.json` only. At wrap-up put it in
+   the change note (`job_copy.py <job> --diff`), and merge into the installed skill's
+   `data/glyph-rules.json` only when the user agrees to update the skill.
 6. Promote `provisional` to `verified` only after an independent source or regression fixture confirms
    it. Merge duplicates; keep one meaning in one place. Store signatures or tiny generic examples,
    not full copyrighted pages, local paths, usernames, song-specific bar maps, or personal details.
 
 A corrected song-specific model is not a reusable rule. Keep the former in the job directory and the
-latter generic. After a skill edit, follow the user's local/repo/cloud synchronization convention
-rather than silently diverging the copies.
+latter generic. After an approved skill update, merge the change into the installed skill, its
+repository and the published copy in the same step rather than letting the copies diverge.
 
 ## Parallel review and context budget
 
