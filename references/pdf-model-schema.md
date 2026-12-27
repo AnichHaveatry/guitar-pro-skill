@@ -15,7 +15,7 @@ other layouts need another builder.
 | `provenance` | Tool id, rules path and rules SHA-256 |
 | `bars` | Contiguous 1-based bars; `bars[i].no == i + 1` |
 | `ties` | Origin/destination references described below |
-| `dynamics`, `hairpins`, `dims`, `ottavas`, `arpeggios`, `pedals`, `tempo` | Performance marks |
+| `dynamics`, `hairpins`, `dims`, `ottavas`, `arpeggios`, `pedals`, `tempo`, `free_text` | Performance marks and printed beat text |
 | `master` | Optional repeat/double-bar/ending/fermata annotations for the builder |
 | `warnings` | Human-review items; warnings do not silently become facts |
 | `proposals` | Unclassified glyph clusters; these are not score events |
@@ -84,7 +84,14 @@ rest; prove it against the source.
   chord member. Same-pitch arcs are candidates, not proof of ties.
 - `dynamics`: `{bar, staff, event, value, x}`, plus optional `voice` (default 0). Values `ppp`
   through `fff`. A mark persists on its own staff and voice until the next mark; it does not
-  automatically affect the other staff.
+  automatically affect the other staff. When one printed dynamic governs two voices of the same
+  staff at that point, write it once per voice at the same beat.
+- `free_text`: `{bar, staff, voice?, event, text}`. Printed expression words and performance
+  directions that are not a dynamic or tempo word (`cresc.`, `dim.`, `sempre pianissimo …`,
+  `Attacca subito il seguente`). The builder sets it as the beat's text and the GPIF exporter writes
+  `<FreeText><![CDATA[…]]></FreeText>` on that beat; alphaTab draws it above the staff of the beat,
+  so attach it to the nearest staff (bass staff for a word printed between the grand-staff staves).
+  The audit compares the text of every beat with this list.
 - `hairpins` / `dims`: `{staff, type, beats: [{bar, event}], ...}`; `type` is `cresc` or `decresc`.
   Each beat entry may carry `voice` (default 0, or the mark's `voice`). A `dims` word line
   (`cresc.` / `dim.` + dashed line) is a system mark like the sustain pedal: its range runs from

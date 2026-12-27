@@ -509,6 +509,15 @@
       "x": 100
     }
   ],
+  "free_text": [
+    {
+      "bar": 1,
+      "staff": "treble",
+      "voice": 0,
+      "event": 0,
+      "text": "dolce"
+    }
+  ],
   "hairpins": [
     {
       "staff": "treble",

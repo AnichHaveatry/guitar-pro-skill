@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import smufl
 from .atoms import RuleBook, calibrate_bars, detect_staves, detect_systems, parse_page_atoms
-from .marks import extract_marks
+from .marks import _paired_p, _system_for_y, extract_marks
 from .model import DUR_TICKS, build_score_model, event_ticks, infer_meters, meter_ticks, validate_model
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -253,6 +253,15 @@ def command_self_test(args):
              "bass": [{"kind": "note", "dur": "whole", "dots": 0}]}}],
              "warnings": [], "proposals": [], "unresolved_arcs": []}
     assert validate_model(model)["pass"]
+    page = {"number": 0, "systems": [
+        {"top": {"top": 63.1}, "bot": {"bot": 145.6}},
+        {"top": {"top": 220.6}, "bot": {"bot": 293.1}}]}
+    # A hairpin wedge ~6 spaces below a bass staff belongs to that system (the old 3-space window dropped it).
+    assert _system_for_y(page, 175.0, 5.0, above=6, below=7) == 0
+    assert _system_for_y(page, 175.0, 5.0, above=6, below=3) is None
+    p_atoms = [{"nx": 345.2, "ny": 100.0, "xy": 112.0}, {"nx": 352.3, "ny": 100.0, "xy": 112.0}]
+    p_labels = [["dynamic_p"], ["dynamic_p"]]
+    assert _paired_p(p_atoms, p_labels, 0, 5.0) == 1 and _paired_p(p_atoms, p_labels, 1, 5.0) is None
     print("PDF SELF-TEST PASS: normalized rules, staff calibration, meter and tick validation")
     return 0
 

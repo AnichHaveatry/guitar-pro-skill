@@ -139,7 +139,10 @@ the source file used RSE/audio.
   audit chain) yields a buildable draft plus a per-bar issue list, then flagged bars are reviewed
   visually with tick assertions. Keep glyph rules in `data/glyph-rules.json` and job-specific
   discoveries in the job's proposal file; do not rewrite the extractor per score. OMR packages are only
-  rough drafts (the surveyed TAB-capable option is ≈ 59% accurate).
+  rough drafts (the surveyed TAB-capable option is ≈ 59% accurate). For a published piece, first run
+  a quick web search for its standard score layout (which hand/voice carries each line, cross-staff
+  beaming, repeats): it gives a known reference to check the model against, while the printed PDF
+  stays authoritative (`references/pdf-transcription.md`, Gate 0).
 - Placing transcribed notes on the fretboard (guitar melody, single line, or any guitar staff →
   TAB): choose `string`/`fret` with `references/fretboard-fingering.md` — check the clef/octave
   first (a treble‑8va clef can push the melody beyond the guitar: ask the user instead of

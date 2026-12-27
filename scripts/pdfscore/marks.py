@@ -52,6 +52,17 @@ def _paired_m(atoms, labels, atom, space):
                for j, other in enumerate(atoms))
 
 
+def _paired_p(atoms, labels, index, space):
+    # Some music fonts draw pp as two separate p glyphs on one baseline, ~1.5 spaces apart.
+    atom = atoms[index]
+    for j, other in enumerate(atoms):
+        if j == index or "dynamic_p" not in labels[j] or _paired_m(atoms, labels, other, space):
+            continue
+        if 0.8 * space <= other["nx"] - atom["nx"] <= 2.2 * space and abs(_cy(other) - _cy(atom)) < 0.5 * space:
+            return j
+    return None
+
+
 def _dash_period(atom):
     dash = atom.get("dash", "")
     if not dash.startswith("[") or dash.startswith("[]"):
@@ -257,7 +268,16 @@ def extract_marks(model, page_data, rulebook):
         atoms, systems = page["atoms"], page["systems"]
         space = staff_space_for_page([s for sys in systems for s in (sys["top"], sys["bot"])])
         labels = [rulebook.labels_for(a, space) for a in atoms]
+        pp_left = {}
         for i, atom in enumerate(atoms):
+            if "dynamic_p" in labels[i] and not _paired_m(atoms, labels, atom, space):
+                j = _paired_p(atoms, labels, i, space)
+                if j is not None and j not in pp_left.values():
+                    pp_left[i] = j
+        pp_right = set(pp_left.values())
+        for i, atom in enumerate(atoms):
+            if i in pp_right:
+                continue
             labs = labels[i]
             value = None
             if "dynamic_pp" in labs:
@@ -265,7 +285,10 @@ def extract_marks(model, page_data, rulebook):
             elif "dynamic_ff" in labs:
                 value = "ff"
             elif "dynamic_p" in labs:
-                value = "mp" if _paired_m(atoms, labels, atom, space) else "p"
+                if _paired_m(atoms, labels, atom, space):
+                    value = "mp"
+                else:
+                    value = "pp" if i in pp_left else "p"
             elif "dynamic_f" in labs:
                 value = "mf" if _paired_m(atoms, labels, atom, space) else "f"
             if not value:
@@ -299,7 +322,8 @@ def extract_marks(model, page_data, rulebook):
             gap_left = abs(atom["pts"][0][1] - other["pts"][0][1])
             gap_right = abs(atom["pts"][-1][1] - other["pts"][-1][1])
             y = (_cy(atom) + _cy(other)) / 2
-            system = _system_for_y(page, y, space, above=6, below=3)
+            # Wedges sit up to ~6 spaces under a bass staff when low ledger notes push them down.
+            system = _system_for_y(page, y, space, above=6, below=7)
             if system is None:
                 continue
             x0, x1 = min(atom["nx"], other["nx"]), max(atom["xx"], other["xx"])

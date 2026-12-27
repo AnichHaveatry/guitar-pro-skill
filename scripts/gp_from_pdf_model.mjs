@@ -100,6 +100,8 @@ for (const sourceBar of model.bars) {
 
 const dynamicAt = new Map();
 for (const mark of model.dynamics || []) dynamicAt.set(`${mark.bar}:${mark.staff}:${mark.voice ?? 0}:${mark.event}`, mark.value);
+const freeTextAt = new Map();
+for (const mark of model.free_text || []) freeTextAt.set(`${mark.bar}:${mark.staff}:${mark.voice ?? 0}:${mark.event}`, mark.text);
 const hairpinAt = new Map();
 for (const mark of [...(model.hairpins || []), ...(model.dims || [])]) {
   for (const beat of mark.beats) hairpinAt.set(`${beat.bar}:${mark.staff}:${beat.voice ?? mark.voice ?? 0}:${beat.event}`, mark.type);
@@ -170,6 +172,8 @@ for (const sourceBar of model.bars) {
         const hairpin = hairpinAt.get(`${sourceBar.no}:${staffName}:${voiceIndex}:${eventIndex}`);
         if (hairpin === 'cresc') beat.crescendo = M.CrescendoType.Crescendo;
         else if (hairpin === 'decresc') beat.crescendo = M.CrescendoType.Decrescendo;
+        const freeText = freeTextAt.get(`${sourceBar.no}:${staffName}:${voiceIndex}:${eventIndex}`);
+        if (freeText) beat.text = freeText;
         voice.addBeat(beat);
       });
       noteRefs.set(`${sourceBar.no}:${staffName}:${voiceIndex}`, refs);
@@ -387,7 +391,7 @@ fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
 fs.writeFileSync(out, bytes);
 console.log(JSON.stringify({ output: out, bytes: bytes.length, bars: model.bars.length,
   notes: noteRefs.size ? [...noteRefs.values()].reduce((sum, refs) => sum + refs.length, 0) : 0,
-  ties: tieCount, slurs: slurCount, slursSkipped, directions: directionCount, pedalMarkers: pedalCount,
+  ties: tieCount, slurs: slurCount, slursSkipped, directions: directionCount, pedalMarkers: pedalCount, freeText: freeTextAt.size,
   stavesTuned: piano.tuned, respelled: spelled.respelled, arpeggioDirectionsUnknown, rsePatched: rse.patched }));
 if (arpeggioDirectionsUnknown) console.warn(`WARN: ${arpeggioDirectionsUnknown} arpeggio directions default to up; review in the source and Guitar Pro`);
 if (slursSkipped) console.warn(`WARN: ${slursSkipped} slur(s) without resolved endpoints were not written (${JSON.stringify((model.slurs || []).filter(s => !(s.from_bar && s.to_bar)).slice(0, 4))})`);

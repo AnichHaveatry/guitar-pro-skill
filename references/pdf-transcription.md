@@ -54,7 +54,13 @@ The model contract is in `references/pdf-model-schema.md`.
 ### Gate 0 — scope and a real-player probe
 
 State the source kind, page/bar estimate, faithful-vs-arrangement target, and what cannot be verified
-locally. Settle clef/octave and instrument choices before transcribing. For a piano target in an
+locally. Settle clef/octave and instrument choices before transcribing. For a published or
+well-known piece, run a quick web search for its standard score layout before deriving texture
+decisions from pixels: which hand or voice carries each line, cross-staff beaming, voice
+distribution, repeats and common edition variants. That tells you what the extracted voices and
+marks ought to look like (for example whether a triplet accompaniment belongs to the right or left
+hand), so the model is checked against a known answer instead of explored blind. The printed PDF
+remains the source of truth wherever the two disagree. For a piano target in an
 unverified environment, build the bundled probe and ask for an early Guitar Pro play-test in **both
 RSE and MIDI**, before spending hours on the full score:
 
@@ -140,7 +146,19 @@ Limits — read the extractor `warnings` first; each is a review item, not a suc
   top and below the bottom notehead) and the resolver can drop one of them silently — compare the
   `B*` arc atoms against `ties` (same-pitch head pair on both ends) and add missed ties to the model.
 - Dynamics `mp`/`mf`: the `m` glyph left of `p`/`f` is paired by top edge or vertical centre, so an
-  italic `f` that rises above the `m` still yields `mf` rather than `f`.
+  italic `f` that rises above the `m` still yields `mf` rather than `f`. A `pp` drawn as two
+  separate `p` glyphs on one baseline ~1–2 spaces apart is paired into one `pp` mark (a single `pp`
+  glyph keeps its own rule).
+- Hairpin wedges: a pair of thin slanted strokes with the same x-extent and opposite tilt is one
+  wedge (`cresc` when it opens left to right), attributed to the system above/below the staff gap
+  with 6 spaces above and 7 below — low ledger notes push wedges under a bass staff up to ~6
+  spaces down. A wedge pushed further than that by a dense low passage (e.g. ~10 spaces below the
+  bass staff) falls into the next system's "above" window and is attributed to the wrong system/bar;
+  check every extracted wedge's bar against the source overlay and correct it in the model.
+- Printed expression words (`cresc.`, `dim.`, performance sentences) on fontless pages are letter
+  outlines: the automatic path cannot read them. Enter them from the rendered page as `free_text`
+  beats (schema `free_text`; mirror any `cresc.`/`dim.` dashed lines into `dims` and any wedge into
+  `hairpins`).
 - Accents (`accent` label, filled `>` wedge) and staccato dots (`staccato_dot` label, a small dot
   that is not the augmentation `dot` signature) are attached to the chord they are centred on
   (within 0.7 space horizontally, above the top or below the bottom notehead) and set on every
@@ -248,7 +266,19 @@ Resolve in this order:
 - **Dynamics** belong to the staff the model attaches them to. The model binds each mark to one
   staff/voice and the other staff keeps its previous level (default `mf`); do not copy a mark to
   the other staff. A mark printed near the gap of a grand staff stays on its own staff (check the
-  source: the upper/lower staff's dynamic is usually meant for that staff alone).
+  source: the upper/lower staff's dynamic is usually meant for that staff alone). Within one staff
+  a mark takes effect on the voice it is written on: when the same printed dynamic governs two
+  voices at that point (melody + accompaniment), write the mark on each of those voices at that
+  beat; otherwise the other voice keeps its old level to the end of the bar and the builder writes
+  the change at its next bar, which playback reads late and which shows as a duplicate dynamic there.
+- **Expression words and performance directions** (`cresc.`, `dim.`, `sempre pianissimo …`,
+  `Attacca subito il seguente`) go into `free_text` on the beat where they are printed; tempo words
+  go into `tempo[].text` instead. Guitar Pro draws beat text above the staff of that beat, so attach
+  the word to the nearest staff: a word printed between the grand-staff staves sits on the bass
+  staff's beat, a word in the top margin on the treble staff. A word printed below the bass staff
+  can only be shown above a staff in GP; choose the nearest one and note the difference. A
+  `cresc.`/`dim.` word with a dashed line also becomes a `dims` range (above); fingerings have no GP
+  field and stay out of the model.
 - **Navigation words and signs** (`Segno`, `Coda`, `To Coda`, `D.S. al Coda`, `D.C.`, `Fine`) arrive
   as `text_marks` only; enter them in `master.directions` from review so playback and the audit
   cover them (schema `master`). A printed `to 𝄌` / `To Coda` is `JumpDaCoda`: Guitar Pro names and
@@ -261,8 +291,6 @@ Resolve in this order:
   sign at its left, `repeatEnd`/`alternateEndings` the bars carrying the ending brackets.
 - **Master marks** (`repeatStart`, `repeatEnd`, `alternateEndings`, `fermatas`, `tempo` if
   unrecognized) are filled into the model from review before building.
-- `dim.` text lines map to decrescendo hairpins; fingerings and tempo words have no GP field here and
-  stay out of the model.
 
 Never widen a glyph rule merely to make ticks pass. Add a separate variant with evidence, or correct
 the model with source coordinates and rerun the gate.
@@ -274,7 +302,7 @@ Require all three local checks:
 - model audit: zero tick errors;
 - `gp_verify`: PASS;
 - `pdf_gp_audit`: PASS across both staves, pitches, written/sounding octaves, ties, slurs, dynamics,
-  hairpins, arpeggios, pedals, tempo, directions and `String`/`Fret` playback positions.
+  hairpins, free text, arpeggios, pedals, tempo, directions and `String`/`Fret` playback positions.
 
 Generate overlays/previews on demand for flagged systems. A full page-by-page visual reread is a
 review choice, not a mandatory substitute for deterministic checks. Guitar Pro play-testing remains

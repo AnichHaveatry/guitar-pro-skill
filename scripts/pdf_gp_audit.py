@@ -101,6 +101,7 @@ def audit(gp_path, model):
     # write that as <Arpeggio>Down</Arpeggio>.
     arpeggio_at = {(m["bar"], m["staff"], m.get("voice", 0), m["event"]): {"up": "Down", "down": "Up"}.get(m.get("direction") or "up")
                    for m in model.get("arpeggios", [])}
+    free_text_at = {(m["bar"], m["staff"], m.get("voice", 0), m["event"]): m["text"] for m in model.get("free_text", [])}
     expected_dynamics = {}
     for staff in ("treble", "bass"):
         current = "mf"
@@ -216,6 +217,9 @@ def audit(gp_path, model):
                         errors.append(f"{vlabel} beat {event_index}: ottava {actual_ottava} != {expected_ottava}")
                     if text(beat, "Hairpin") != hairpin_at.get((expected_bar["no"], staff, voice_index, event_index)):
                         errors.append(f"{vlabel} beat {event_index}: hairpin mismatch")
+                    expected_free_text = free_text_at.get((expected_bar["no"], staff, voice_index, event_index), "")
+                    if (text(beat, "FreeText") or "") != expected_free_text:
+                        errors.append(f"{vlabel} beat {event_index}: free text {text(beat, 'FreeText')!r} != {expected_free_text!r}")
                     actual_arpeggio = text(beat, "Arpeggio")
                     expected_arpeggio_text = arpeggio_at.get((expected_bar["no"], staff, voice_index, event_index))
                     if actual_arpeggio != expected_arpeggio_text:

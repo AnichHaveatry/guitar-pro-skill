@@ -73,7 +73,7 @@ step('PDF multi-voice model → GP → independent audit', () => {
   const verify = node('scripts/gp_verify.mjs', [out]).trim().split('\n')[0];
   const audit = python('scripts/pdf_gp_audit.py', [out, model]).trim().split('\n')[0];
   const gpif = readGpContainer(fs.readFileSync(out)).gpifXml;
-  for (const tag of ['<Legato origin="true"', '<Directions><Target>', '<Text><![CDATA[Allegretto]]></Text>']) {
+  for (const tag of ['<Legato origin="true"', '<Directions><Target>', '<Text><![CDATA[Allegretto]]></Text>', '<FreeText><![CDATA[dolce]]></FreeText>']) {
     if (!gpif.includes(tag)) throw new Error(`multi-voice PDF example GPIF is missing ${tag}`);
   }
   // Guitar Pro reads automation fields in order and wraps tempo words in CDATA: Text must precede Value.
