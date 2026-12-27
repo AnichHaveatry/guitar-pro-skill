@@ -141,8 +141,10 @@ Limits — read the extractor `warnings` first; each is a review item, not a suc
   (within 0.7 space horizontally, above the top or below the bottom notehead) and set on every
   note of that event.
 - `cresc.` / `dim.` word lines: any dashed line with hairline period 10–20 spaces and no arrowheads
-  becomes a `dims` entry over the beats under it. Vector atoms cannot read the word, so the entry is
-  always `type: decresc`, `text: dim.`; when the printed word is `cresc.`, flip `type` to `cresc`.
+  becomes `dims` entries covering every beat of **both staves** framed between the leftmost word
+  letter and the right end of the dashed line (the same range rule as the sustain pedal, see the
+  faithful-reading rules). Vector atoms cannot read the word, so the entries are always
+  `type: decresc`, `text: dim.`; when the printed word is `cresc.`, flip `type` to `cresc`.
 - Key-signature window: the reader collects sharp/flat glyphs within 10 spaces right of the staff
   start. On a system whose first note carries an accidental printed just after the key signature,
   that accidental can be counted as one more key glyph (wrong key, swallowed accidental). Check the
@@ -216,6 +218,13 @@ Resolve in this order:
   lines end at the same hook, it is a re-press: write the first press, then release at
   `ratio − 0.001` and press again at the beat ratio (a release and press at the same ratio collapse
   in alphaTab and one marker is lost), then the final release.
+- **Cresc./dim. word-line range** works like the sustain pedal: it runs from the leftmost word
+  letter (`cresc.` / `dim.` / `decresc.`) to the right end of the dashed line, and every event
+  framed inside on **both staves** belongs to it — the first beats before the dashes start and the
+  bass part are included, not only the beats directly under the dashes. A piano hairpin written in
+  the gap between the staves is a system mark applying to both staves, so write one `dims` entry per
+  staff (same `type`, `x0` = word left edge, `x1` = line right end, `text`), each listing its
+  staff's beats (rests inside the range stay listed so the line extends to its drawn end).
 - **Arpeggio direction** is the side of the arrowhead relative to the arpeggio's wavy body
   (`arpeggio` + `arpeggio_body` rules). GPIF names the low-to-high roll `Down`, so the builder
   inverts the printed direction; do not "fix" that back. Printed scores carry no roll speed, so

@@ -111,6 +111,40 @@ def _coverage(model, page, system, staff, x0, x1, space):
     return covered
 
 
+def _dims_word_left(atoms, line, space):
+    # cresc./dim. word letters sit just left of the dashed line on its baseline; the range starts at
+    # the leftmost letter, not at the line. Walk left from the glyph nearest the line while the
+    # letters stay contiguous.
+    near = [a for a in atoms
+            if a["op"] in ("f", "f*") and _w(a) <= 3.0 * space and _h(a) <= 2.2 * space
+            and line["nx"] - 12 * space <= a["nx"] and a["xx"] <= line["nx"] - 0.1 * space
+            and a["ny"] < line["ny"] + 0.4 * space and a["xy"] > line["ny"] - 1.6 * space]
+    if not near:
+        return None
+    near.sort(key=lambda a: a["xx"])
+    cluster = [near[-1]]
+    for a in reversed(near[:-1]):
+        if cluster[-1]["nx"] - a["xx"] <= 1.0 * space:
+            cluster.append(a)
+        else:
+            break
+    return min(a["nx"] for a in cluster)
+
+
+def _dims_coverage(model, page, system, staff, x0, x1, space):
+    # Every event of the staff framed between the word start and the dashed line's right end,
+    # like the sustain pedal range (both staves of a grand staff are marked).
+    covered = []
+    for bar in model["bars"]:
+        if bar["page"] != page or bar["sys"] != system:
+            continue
+        for i, event in enumerate(bar["staff"][staff]):
+            pos = min((note["cx"] for note in event.get("notes") or []), default=event["x"])
+            if x0 - 0.05 * space <= pos <= x1 + 0.05 * space:
+                covered.append({"bar": bar["no"], "event": i})
+    return covered
+
+
 def merge_pedal_changes(pedals):
     # A pedal change (release, then a new press on the same beat) keeps every note between the two
     # drawn spans under the pedal, but Guitar Pro keeps one pedal automation per position, so the
@@ -408,11 +442,13 @@ def extract_marks(model, page_data, rulebook):
             system = _system_for_y(page, line["ny"], space, above=3, below=6)
             if system is None:
                 continue
-            staff = _dynamics_staff(systems[system], line["ny"])
-            covered = _coverage(model, page["number"], system, staff, line["nx"] - space, line["xx"] + space, space)
-            if covered:
-                dims.append({"staff": staff, "type": "decresc", "beats": covered,
-                             "x0": line["nx"], "x1": line["xx"], "text": "dim."})
+            word_left = _dims_word_left(atoms, line, space)
+            x0 = word_left if word_left is not None else line["nx"]
+            for staff in ("treble", "bass"):
+                covered = _dims_coverage(model, page["number"], system, staff, x0, line["xx"], space)
+                if covered:
+                    dims.append({"staff": staff, "type": "decresc", "beats": covered,
+                                 "x0": x0, "x1": line["xx"], "text": "dim."})
         _attach_articulations(model, page, atoms, labels, systems, space, warnings)
         for i, atom in enumerate(atoms):
             if "tempo_note" not in labels[i]:

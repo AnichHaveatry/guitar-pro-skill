@@ -86,7 +86,11 @@ rest; prove it against the source.
   through `fff`. A mark persists on its own staff and voice until the next mark; it does not
   automatically affect the other staff.
 - `hairpins` / `dims`: `{staff, type, beats: [{bar, event}], ...}`; `type` is `cresc` or `decresc`.
-  Each beat entry may carry `voice` (default 0, or the mark's `voice`).
+  Each beat entry may carry `voice` (default 0, or the mark's `voice`). A `dims` word line
+  (`cresc.` / `dim.` + dashed line) is a system mark like the sustain pedal: its range runs from
+  the leftmost word letter (`x0`) to the right end of the line (`x1`), and the beats are every
+  event of that staff framed inside — on a grand staff write one entry per staff with the same
+  `type` / `x0` / `x1` / `text` (rests inside the range stay listed).
 - `ottavas`: `{staff, direction, beats}`. `direction: up` adds 12 to sounding MIDI and displays `8va`;
   `down` subtracts 12 and displays `8vb`. Rest events need no ottava property. Beat entries may
   carry `voice` (default 0).
