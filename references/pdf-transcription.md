@@ -148,6 +148,17 @@ Resolve in this order:
 
 ### Faithful-reading rules
 
+- **Score credits.** Title, artist, composer (`music`), lyricist (`words`), sub-title, album,
+  copyright and tabber are printed on the page — typically the centred title with the artist line
+  under it, an `作曲: …` / `Composed by …` credit at the right of the first system, a lyricist
+  credit at the left, and a copyright line at the foot of page 1 — and may sit in the PDF info
+  dictionary. Neither automatic path reads credits: on `fontless-vector` they are glyph outlines,
+  and `smufl-text-pdf` is not parsed for header text. Render the page-1 header/footer strips
+  (and credits beside the first system), copy every field the source prints into `meta`, and pass
+  the value only, without its label (`n-buna`, not `作曲: n-buna`). Use the `extract` flags
+  `--title --artist --subtitle --album --music (--composer) --words (--lyricist) --copyright --tab
+  --instructions --notices`, or edit `meta` in `score.json` before building. Leave a field empty
+  when the source does not print it; `title` otherwise defaults to the file stem.
 - **Sustain pedal range** runs from the leftmost `Ped.` text to the right end-hook of its line; every
   note framed inside gets the pedal. Place it in beats, never as a fraction of the bar's x width —
   engraved spacing is uneven, so a width ratio starts the pedal mid-beat (schema `pedals` gives the

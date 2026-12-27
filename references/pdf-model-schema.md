@@ -20,6 +20,11 @@ one voice per staff; other layouts need another builder.
 | `proposals` | Unclassified glyph clusters; these are not score events |
 | `slurs`, `text_marks`, `unsupported_marks` | Optional, informational (see Marks); the builder ignores them |
 
+`meta` holds the score-info fields of the Guitar Pro information dialog: `title`, `subTitle`, `artist`,
+`album`, `words` (lyricist), `music` (composer), `copyright`, `tab` (tabber), `instructions`,
+`notices`, plus `trackName` and MIDI `program` (piano = 0). The builder writes every listed field to
+the GPIF `<Score>` element; whatever the source prints is passed in, absent fields stay empty.
+
 ## Bars and events
 
 ```json

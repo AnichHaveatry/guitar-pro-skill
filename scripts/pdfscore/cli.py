@@ -100,6 +100,11 @@ def command_extract(args):
     doc, pages, warnings = prepare(args.pdf, out, write_atoms=True)
     metadata = {"title": args.title or Path(args.pdf).stem, "artist": args.artist or "",
                 "program": 0, "staves": ["treble", "bass"]}
+    for key, value in (("subTitle", args.subtitle), ("album", args.album), ("words", args.words),
+                       ("music", args.music), ("copyright", args.copyright), ("tab", args.tab),
+                       ("instructions", args.instructions), ("notices", args.notices)):
+        if value:
+            metadata[key] = value
     smufl_pages = [p for p in pages if p["kind"] == "smufl-text-pdf"]
     if smufl_pages and len(smufl_pages) == len(pages):
         model = smufl.extract_model(args.pdf, doc, metadata)
@@ -265,6 +270,11 @@ def build_parser():
     extract.add_argument("--mode", choices=["Major", "Minor"], help="Key-signature mode; pitches are unchanged")
     extract.add_argument("--tempo", type=int, help="Initial BPM used only when no tempo is detected")
     extract.add_argument("--title"); extract.add_argument("--artist")
+    extract.add_argument("--subtitle"); extract.add_argument("--album")
+    extract.add_argument("--music", "--composer", dest="music", help="Composer credit (GP 'Music' field)")
+    extract.add_argument("--words", "--lyricist", dest="words", help="Lyricist credit (GP 'Words' field)")
+    extract.add_argument("--copyright"); extract.add_argument("--tab", help="Tablature/arrangement credit (GP 'Tabber')")
+    extract.add_argument("--instructions"); extract.add_argument("--notices")
     extract.set_defaults(func=command_extract)
     audit = sub.add_parser("audit", help="Validate every staff-bar tick sum and report unresolved items")
     audit.add_argument("model"); audit.add_argument("--out")
