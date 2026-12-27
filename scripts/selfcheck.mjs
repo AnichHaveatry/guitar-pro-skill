@@ -64,6 +64,10 @@ step('PDF multi-voice model → GP → independent audit', () => {
   for (const tag of ['<Legato origin="true"', '<Directions><Target>', '<Text>Allegretto</Text>']) {
     if (!gpif.includes(tag)) throw new Error(`multi-voice PDF example GPIF is missing ${tag}`);
   }
+  // Guitar Pro reads automation fields in order: tempo Text must precede Value.
+  if (!/<Automation><Type>Tempo[\s\S]*?<Text>Allegretto<\/Text><Value>/.test(gpif)) {
+    throw new Error('tempo automation must place <Text> before <Value> for Guitar Pro');
+  }
   return `${verify}; ${audit}`;
 });
 

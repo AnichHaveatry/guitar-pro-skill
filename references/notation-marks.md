@@ -230,6 +230,13 @@ alphaTab: `M.Automation.buildTempoAutomation(false, ratioPosition, value, refere
 <Visible>true</Visible><Value>102 2</Value>` → `…<Value>68 3</Value>`) or verify the result in GP.
 Tempo automations live on the MasterBar where the change starts; `Position` is the ratio in bar.
 
+Tempo words (`Andante`, `Allegretto` …) are an optional `<Text>` in the same tempo `<Automation>`.
+Guitar Pro reads automation fields **in order**: `<Text>` goes between `<Visible>` and `<Value>`
+(GP's own files write `<Text><![CDATA[…]></Text>` there). alphaTab's `Gp7Exporter` emits `<Text>`
+after `<Value>`, which Guitar Pro silently ignores — the words never show in GP even though
+alphaTab's preview renders them. `postProcessGpif` moves `<Text>` before `<Value>`; read the words
+from the model's `tempo[].text` and set `automation.text` on the built tempo automation.
+
 ## Clef changes and key / time changes
 
 - `<Bar><Clef>G2|F4|C3|C4|…</Clef>` — GPIF clef per staff per bar. Maps to alphaTab

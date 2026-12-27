@@ -240,13 +240,15 @@ Resolve in this order:
   read as `8vb`/`dim.` instead of `8va`. When it covers only one voice (an upper voice on a bass
   clef, an ornamental run over a sustained chord), put that voice's beats only; the sustained voice
   keeps concert pitch.
-- **Dynamics between the staves** apply to both. A `p`/`mp`/`f` printed in the gap of a grand staff
-  is a system dynamic, but the model binds a mark to one staff and the other keeps its previous
-  level (default `mf`): copy the mark onto both staves at the same bar/event (per voice where the
-  part has several).
+- **Dynamics** belong to the staff the model attaches them to. The model binds each mark to one
+  staff/voice and the other staff keeps its previous level (default `mf`); do not copy a mark to
+  the other staff. A mark printed near the gap of a grand staff stays on its own staff (check the
+  source: the upper/lower staff's dynamic is usually meant for that staff alone).
 - **Navigation words and signs** (`Segno`, `Coda`, `To Coda`, `D.S. al Coda`, `D.C.`, `Fine`) arrive
   as `text_marks` only; enter them in `master.directions` from review so playback and the audit
-  cover them (schema `master`).
+  cover them (schema `master`). A printed `to 𝄌` / `To Coda` is `JumpDaCoda`: Guitar Pro names and
+  displays that jump **Da Coda** (there is no "To Coda" item in GP's direction list), alphaTab shows
+  it as "To Coda" — same GPIF `<Jump>DaCoda</Jump>`, so the label difference is expected.
 - **Barlines.** A section double barline is a thin pair of vertical strokes at a bar's right edge
   (`master.doubleBars` = that bar; in Guitar Pro it is the right barline of the bar before the
   next section). Repeat signs (thick+thin, wider pair, with dots) and the final barline look

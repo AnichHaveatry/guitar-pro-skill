@@ -112,8 +112,8 @@ rest; prove it against the source.
   spans stays covered. To keep an audible re-press, write `up` at `ratio − 0.001` and `down` at the
   beat ratio: alphaTab drops one marker when an `up` and a `down` share a ratio.
 - `tempo`: `{bar, bpm}`, optional `text` for printed tempo words (written as the tempo automation
-  `<Text>`, e.g. `Andante rusticana`). If absent, the builder uses 120 with a warning; prefer an
-  explicit value.
+  `<Text>`, e.g. `Andante rusticana`; `postProcessGpif` puts it before `<Value>`, the order Guitar
+  Pro reads). If absent, the builder uses 120 with a warning; prefer an explicit value.
 - `master`: optional `repeatStart: [bar]`, `repeatEnd: [{bar, count}]`,
   `alternateEndings: [{bar, value}]`, `doubleBars: [bar]`,
   `fermatas: [{bar, type, offset}]` (where `type` is `Short`/`Medium`/`Long` and `offset` is the tick
@@ -128,6 +128,9 @@ rest; prove it against the source.
   same mapping and accepts only `Target*`/`JumpDa*`. Encode navigation the way alphaTab plays it:
   `D.S. al Coda` at bar N is `JumpDalSegnoAlCoda` at N, `TargetSegno` at the segno bar, `TargetCoda`
   at the coda bar, and `JumpDaCoda` at the bar holding `To Coda` (the play-until point).
+  Guitar Pro's own UI calls that last jump **Da Coda** (it has no separate "To Coda" direction);
+  alphaTab renders the same `JumpDaCoda` as "To Coda", so the two previews label it differently
+  while the GPIF is identical. `TargetCoda` displays the coda sign 𝄌, `TargetSegno` the segno 𝄋.
   What is filled automatically depends on the extractor: the SMuFL text-layer path detects repeat
   start/end, endings, section double barlines and fermatas; the fontless-vector path detects section
   double barlines only (first stroke position at the bar's right edge); the Audiveris MusicXML
