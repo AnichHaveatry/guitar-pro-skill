@@ -110,8 +110,9 @@ rest; prove it against the source.
   `techniques.md` → Arpeggio direction and duration scale). `null` (arrowhead without a body) falls
   back to `up` with a builder warning. A printed score has no roll speed: the builder sets
   alphaTab's `brushDuration` to half of the event's own tick value (dots and tuplets included,
-  e.g. quarter chord → 480), and the audit expects the GPIF-stored duration that follows from it
-  (quarter chord → 240).
+  e.g. quarter chord → 480), capped at GP's maximum (alphaTab 960 = GP 480 on GP's 480/quarter
+  scale), so a whole-note chord stores 480, not 960. The audit expects the GPIF-stored duration
+  that follows from it, `min(480, ticks / 4)` (quarter chord → 240, whole chord → 480).
 - `pedals`: `{bar, ratio, type}` where `type` is `down` or `up`, ratio is within `[0, 0.999]`, and
   the marker belongs to the lower staff. `ratio` is a beat position inside the bar (beat tick / bar
   ticks), never a bar-width proportion. How printed `Ped.` text, release hooks, pedal changes and

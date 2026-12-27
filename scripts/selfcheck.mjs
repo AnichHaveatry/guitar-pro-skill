@@ -63,6 +63,11 @@ step('PDF model → GP → independent audit', () => {
   node('scripts/gp_from_pdf_model.mjs', [model, '-o', out]);
   const verify = node('scripts/gp_verify.mjs', [out]).trim().split('\n')[0];
   const audit = python('scripts/pdf_gp_audit.py', [out, model]).trim().split('\n')[0];
+  // Bar 1 bass holds a half-note chord and bar 2 bass a whole-note one: half the tick value is
+  // capped at GP's maximum, so both store 480 (a whole note would otherwise give 960).
+  const gpif = readGpContainer(fs.readFileSync(out)).gpifXml;
+  const arpDur = [...gpif.matchAll(/<XProperty id="687931393">\s*<Int>(-?\d+)<\/Int><\/XProperty>/g)].map(m => Number(m[1]));
+  if (arpDur.length !== 2 || arpDur.some(d => d !== 480)) throw new Error(`arpeggio durations ${arpDur.join(', ')} (want 480, 480)`);
   return `${verify}; ${audit}`;
 });
 

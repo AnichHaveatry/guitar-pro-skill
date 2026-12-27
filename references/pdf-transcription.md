@@ -284,7 +284,9 @@ Resolve in this order:
   low-to-high roll); GPIF names the low-to-high roll `Down`, so the builder inverts the printed
   direction — do not "fix" that back (`techniques.md` → Arpeggio direction and duration scale).
   Printed scores carry no roll speed: the builder spreads the chord over half of the event's own
-  tick value (`pdf-model-schema.md`, `arpeggios`), and the GPIF stores that on its 480-tick scale.
+  tick value, capped at GP's maximum of 480 on its 480-tick scale (`pdf-model-schema.md`,
+  `arpeggios`). A whole-note chord therefore stores 480, not the 960 that half a whole note would
+  give, which is outside GP's 30..480 range.
 - **Pitch spelling** follows the source: read the letter/accidental from the notehead position and
   the in-bar accidental state, keep enharmonics as printed (`B#`, `E#`, `F##`), and write double
   sharp as `x`. alphaTab alone spells by key signature; the builder rewrites both pitch properties

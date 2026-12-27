@@ -166,7 +166,9 @@ for (const sourceBar of model.bars) {
             // `direction` is the arrowhead direction in the source, so `up` maps to ArpeggioDown.
             beat.brushType = direction === 'down' ? M.BrushType.ArpeggioUp : M.BrushType.ArpeggioDown;
             // Printed scores carry no roll speed; spread the chord over half of its own tick value.
-            beat.brushDuration = Math.round(ticksOf(event) / 2);
+            // GP's stored duration is capped at 480 (quarter note on its 480/quarter scale) = 960 on
+            // alphaTab's 960/quarter scale; a whole-note chord (ticks/4 = 960) would exceed it.
+            beat.brushDuration = Math.min(960, Math.round(ticksOf(event) / 2));
           }
         }
         const hairpin = hairpinAt.get(`${sourceBar.no}:${staffName}:${voiceIndex}:${eventIndex}`);

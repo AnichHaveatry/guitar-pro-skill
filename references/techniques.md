@@ -82,13 +82,15 @@ fret 4/5/6 (fret 4 also has `slideIn: "below"`), and `slideOut: "up"` on fret 7.
   `Down` (see `pdf-transcription.md` for the reading rule).
 - **Duration**: GP's arpeggio duration (`XProperty 687931393`) counts **480 ticks per quarter**
   (30..480 = 64th..quarter, GP6 `setByGP6Standard`; `687931394` = 1), while alphaTab's
-  `Beat.brushDuration` / `{ad N}` counts 960. IR `arpDur` keeps GP's value: `irFromAlphaTab` divides
+  `Beat.brushDuration` / `{ad N}` counts 960. Values above 480 are outside GP's range, so nothing
+  may store more than alphaTab 960 / GP 480. IR `arpDur` keeps GP's value: `irFromAlphaTab` divides
   by 2 and `alphaTexFromIr` multiplies by 2. `Gp7Exporter` writes arpeggio durations under the brush
   id (`687935489`) and on the 960 scale; `postProcessGpif` rewrites the ids and halves the value
   (`alphaTab 360 → 180`). Copying the alphaTab value straight through makes the roll twice as long
   as intended when opened in Guitar Pro. `brushDur` stays on alphaTab's 960 scale.
-- The PDF builder's roll speed for a printed arpeggio (half the event's tick value) is a
-  model-contract rule: `pdf-model-schema.md` (`arpeggios`).
+- The PDF builder's roll speed for a printed arpeggio is a model-contract rule: half the event's
+  tick value, capped at alphaTab 960 / GP 480 so a whole-note chord does not produce the invalid
+  GP value 960 (`pdf-model-schema.md`, `arpeggios`).
 
 ## alphaTab 1.9.0 `Gp7Exporter` quirks handled by `postProcessGpif`
 
