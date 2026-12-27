@@ -29,7 +29,8 @@ and write probe, extraction, model, preview and `.gp` output next to `toolkit/` 
 
 - If a script, glyph rule or doc is wrong or missing for this score, edit the **job copy** freely and
   keep going; keep each change small and note what it does and why. Never edit the installed skill
-  during the job.
+  during the job. A bug in a skill script, rule or doc is still fixed only in the job copy — it is
+  not part of the task deliverable.
 - At wrap-up run `python -I <skill>/scripts/job_copy.py <job-dir> --diff` (job copy vs installed
   skill) and write a short change note: which files changed, what each change does, the evidence
   that it was needed and verified, and any reusable lesson not yet written down. Present the note
