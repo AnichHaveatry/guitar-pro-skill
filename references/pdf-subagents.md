@@ -18,7 +18,7 @@ Keep in the main agent:
 
 - Initial source routing, staff-space calibration and renderer-profile decisions.
 - Bar numbering, meter/key continuity, cross-system ties and final model edits.
-- Shared `score.json`, `data/glyph-rules.json` and GP output writes.
+- Shared `score.json`, `toolkit/data/glyph-rules.json` and GP output writes.
 - Final tick/GP/GPIF audits and delivery decisions.
 
 Do not split a single shared file between concurrent writers. Do not delegate per-page transcription
@@ -29,7 +29,7 @@ as if pages were independent when clef, meter, ties or note spelling cross the b
 Create one output directory per subagent. Give each a short brief containing:
 
 1. The exact page/system/bar scope and the question to answer.
-2. Absolute input paths: PDF, `score.json`, relevant overlays/crops and `data/glyph-rules.json` when needed.
+2. Absolute input paths: PDF, `score.json`, relevant overlays/crops and `toolkit/data/glyph-rules.json` when needed.
 3. Read-only inputs and the one output file the agent owns.
 4. The output schema below, the completion criterion, and a short-summary limit.
 5. Instruction to use the bundled tools rather than rewriting them, and to report uncertainty explicitly.
@@ -69,7 +69,7 @@ coordinates, and no assigned region is silently skipped. The subagent returns on
 - When results arrive, verify source evidence before applying edits. A subagent report is a proposal,
   not proof of correctness.
 - Apply accepted model/rule changes centrally, then rerun model audit, GP build, `gp_verify` and
-  `pdf_gp_audit`. Run `node scripts/selfcheck.mjs` after any skill change.
+  `pdf_gp_audit`. Run `node <skill>/scripts/selfcheck.mjs` after any skill change.
 - Summarize which regions were independently reviewed and which remain unverified in the final report.
 
 If the provider throttles concurrent requests, reduce concurrency instead of duplicating calls. If a

@@ -37,9 +37,10 @@ palm-muted bass/legato) and set `program`/track name accordingly (27 `Electric G
 
 ## Range and tuning
 
-- Standard tuning sounding range: E2 (open 6th string) to ~E6 (24th fret, 1st string). Notes below E2
-  need drop tuning / 7-string, an octave shift, or rewriting the bass line. Notes above ~E6 are
-  usually unplayable; drop an octave.
+- Standard tuning sounding range: E2 (open 6th string) up to the neck's last fret — ~D6 on a
+  22-fret guitar, ~E6 on a 24-fret one (most guitars have 21–22 frets; 24-fret necks exist on some
+  rock/metal instruments). Notes below E2 need drop tuning / 7-string, an octave shift, or
+  rewriting the bass line; notes above the neck are unplayable and drop an octave.
 - Keep the given `tuning`; if a piece sits in D or drop-D, lower `tuning[0]` to 38 and keep the rest.
 - `capo` raises every pitch; remember sounding MIDI = `tuning[nStrings - string] + fret + capo`.
 
@@ -77,7 +78,9 @@ palm-muted bass/legato) and set `program`/track name accordingly (27 `Electric G
 
 ## Mapping notes to string/fret (automatic check)
 
-For every note verify `midi == tuning[nStrings - string] + fret + capo` (add `capo`).
+For every note verify `midi == tuning[nStrings - string] + fret + capo` (add `capo`). The general
+placement rules — fret limits, shape-first fingering, open strings, span and position limits — are
+defined in `fretboard-fingering.md`; the solo-arrangement specifics below extend them:
 
 Fingering rules that keep a solo arrangement comfortable (verified in practice):
 
@@ -91,9 +94,10 @@ Fingering rules that keep a solo arrangement comfortable (verified in practice):
 - **Position anchor = the highest fretted note of the beat** (not the average). An open-string-only
   beat has *no* position (the hand is free; discount the next transition). Average/mean positions
   reward creeping bass notes up the neck — a classic source of "weird" fingerings.
-- **Fretted span ≤ 4** for normal beats (allow 5 only for rolled/arpeggiated chords or a bass note
-  that has no other placement, e.g. G2 under C5). Penalise span 5 heavily so compact shapes such as
-  an octave barre (string 6 + string 1 at the same fret) win over a 5-fret stretch.
+- **Fretted span**: the general limit (`fretboard-fingering.md`: ≤ 4, 5 only for rolled/arpeggiated
+  chords or a bass note without another placement, e.g. G2 under C5) applies per beat. Penalise span
+  5 heavily so compact shapes such as an octave barre (string 6 + string 1 at the same fret) win
+  over a 5-fret stretch.
 - Prefer same-position shapes: chord frets within 1–3 of each other, open strings filling gaps.
 - When a single LH bass note in a triplet/arpeggio pattern would collide with a high melody note,
   keep the original octave if that places it within ≤4 frets, else shift it to the bass register.
@@ -104,8 +108,9 @@ Fingering rules that keep a solo arrangement comfortable (verified in practice):
 
 1. Rewrite the IR bars.
 2. `gp_compile` must report `PASS` (this also proves midi/string/fret consistency and bar lengths).
-3. `gp_verify --render preview.svg` — inspect the preview; check string jumps, chord shapes, fret
-   numbers > 19, and accidental (out-of-scale) notes.
+3. `gp_verify --render preview.svg` — inspect the preview; check string jumps, chord shapes, frets
+   above the preview threshold (`fretboard-fingering.md` → Checking a fingering), and accidental
+   (out-of-scale) notes.
 4. Summarize for the user what was simplified or transposed (octave shifts, dropped inner voices,
    chord substitutions, added techniques) so the arrangement decisions are transparent.
 

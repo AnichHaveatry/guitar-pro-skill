@@ -5,38 +5,51 @@ new extractor. Two automatic paths share the same commands and model contract: *
 PDFs** (music-font text, e.g. MuseScore 3.x exports) and **fontless vector PDFs with two-staff
 systems**. Scanned pages use the optional Audiveris draft path or the visual workflow below.
 
+## Contents
+
+- Pipeline and gates
+- Gate 0 — scope and a real-player probe
+- Gate 1 — choose the source path
+- SMuFL text-layer path: coverage and limits
+- Fontless-vector path: automatic repairs and limits
+- Gate 2 — close the model before building
+- Faithful-reading rules
+- Gate 3 — independent acceptance
+- Rule and sample library
+- Parallel review and context budget
+- OMR draft path (Audiveris MusicXML)
+- Scanned-image fallback (incl. Percussion staves in scanned systems)
+
 ## Pipeline and gates
 
 Create the job copy of the toolkit once (`python -I <skill>/scripts/job_copy.py <job>` →
-`<job>/toolkit/scripts`, `<job>/toolkit/data`, `<job>/toolkit/node_modules`) and run the commands
-below from `<job>` as `<job>/toolkit/scripts/...` (the paths below show the toolkit layout). Keep
-generated data in that job directory; do not paste full atom/model JSON into the conversation.
-Wrong or missing extraction behaviour is fixed in the job copy while the job runs; the installed
-skill is only updated after the wrap-up change note is approved (SKILL.md "Work on a job copy of
-the toolkit").
+`<job>/toolkit/`) and run everything from `<job>`: the commands below are relative to `<job>`.
+Keep generated data in the job directory; do not paste full atom/model JSON into the conversation.
+Editing rules for the job copy and its wrap-up change note are in `SKILL.md` ("Work on a job copy
+of the toolkit").
 
 ```powershell
 # 1. Classify the source and calibrate staves, systems and bar boundaries.
-python -I scripts/pdf_transcribe.py probe score.pdf --out work/probe
+python -I toolkit/scripts/pdf_transcribe.py probe score.pdf --out work/probe
 
 # 2. Extract atoms, notes, accidentals, ties and supported marks.
-python -I scripts/pdf_transcribe.py extract score.pdf --out work/transcription --tempo 120
+python -I toolkit/scripts/pdf_transcribe.py extract score.pdf --out work/transcription --tempo 120
 
 # 3. Re-run the model gate after every model or rule edit.
-python -I scripts/pdf_transcribe.py audit work/transcription/score.json
+python -I toolkit/scripts/pdf_transcribe.py audit work/transcription/score.json
 
 # 4. Build only after audit has zero tick errors.
-node scripts/gp_from_pdf_model.mjs work/transcription/score.json -o out.gp
-node scripts/gp_verify.mjs out.gp
+node toolkit/scripts/gp_from_pdf_model.mjs work/transcription/score.json -o out.gp
+node toolkit/scripts/gp_verify.mjs out.gp
 
 # 5. Independently compare both staves and all supported marks with the GPIF.
-python -I scripts/pdf_gp_audit.py out.gp work/transcription/score.json --out work/gp-audit.json
+python -I toolkit/scripts/pdf_gp_audit.py out.gp work/transcription/score.json --out work/gp-audit.json
 
 # 6. Render the result; alphaTab output is a preview, not a Guitar Pro acceptance test.
-node scripts/gp_render_pages.mjs out.gp work/preview/page 1400
+node toolkit/scripts/gp_render_pages.mjs out.gp work/preview/page 1400
 
 # 7. Inspect only flagged source systems, or a small initial sample.
-python -I scripts/pdf_transcribe.py overlay work/transcription/score.json --out work/overlays --page 0 --system 0
+python -I toolkit/scripts/pdf_transcribe.py overlay work/transcription/score.json --out work/overlays --page 0 --system 0
 ```
 
 `extract` writes:
@@ -65,8 +78,8 @@ unverified environment, build the bundled probe and ask for an early Guitar Pro 
 RSE and MIDI**, before spending hours on the full score:
 
 ```powershell
-node scripts/gp_from_pdf_model.mjs examples/pdf_score_example.json -o work/gp-probe.gp
-python -I scripts/pdf_gp_audit.py work/gp-probe.gp examples/pdf_score_example.json
+node toolkit/scripts/gp_from_pdf_model.mjs toolkit/examples/pdf_score_example.json -o work/gp-probe.gp
+python -I toolkit/scripts/pdf_gp_audit.py work/gp-probe.gp toolkit/examples/pdf_score_example.json
 ```
 
 The probe covers grand-staff notes, a tie, dynamics, hairpin, ottava, arpeggio and sustain pedal.
@@ -75,7 +88,7 @@ Local PASS does not prove Guitar Pro playback.
 ### Gate 1 — choose the source path
 
 - `smufl-text-pdf` (every page has a SMuFL music-font text layer): `extract` reads glyph codes and
-  vector geometry (`scripts/pdfscore/smufl.py`); continue automatically. Mixed documents fall back to
+  vector geometry (`toolkit/scripts/pdfscore/smufl.py`); continue automatically. Mixed documents fall back to
   the other paths.
 - `fontless-vector`: continue automatically when staves/systems are detected.
 - `scanned-image`: use the optional OMR draft path below plus visual review. OMR supplies a noisy
@@ -213,7 +226,7 @@ Resolve in this order:
    from review (`references/pdf-model-schema.md`). `gp_from_pdf_model.mjs` and `pdf_gp_audit.py`
    build and audit multi-voice models, including voice-indexed marks and ties; every voice must
    fill its bar exactly, and a voice missing from a bar is padded with a whole-bar rest
-   (`examples/pdf_score_multivoice.json`).
+   (`toolkit/examples/pdf_score_multivoice.json`).
 
 ### Faithful-reading rules
 
@@ -266,13 +279,12 @@ Resolve in this order:
   the gap between the staves is a system mark applying to both staves, so write one `dims` entry per
   staff (same `type`, `x0` = word left edge, `x1` = line right end, `text`), each listing its
   staff's beats (rests inside the range stay listed so the line extends to its drawn end).
-- **Arpeggio direction** is the side of the arrowhead relative to the arpeggio's wavy body
-  (`arpeggio` + `arpeggio_body` rules). GPIF names the low-to-high roll `Down`, so the builder
-  inverts the printed direction; do not "fix" that back. Printed scores carry no roll speed, so
-  the builder spreads the chord over half of the event's own tick value (`brushDuration = ticks/2`,
-  dots and tuplets included) — the chord's written note length itself is unchanged. GP stores its
-  own arpeggio duration (XProperty `687931393`) on a 480-ticks-per-quarter scale, half of alphaTab's,
-  so the built GPIF carries `ticks/4` (dotted eighth → 720 / 4 = 180) and the audit checks that value.
+- **Arpeggio direction**: the printed arrowhead side relative to the arpeggio's wavy body
+  (`arpeggio` + `arpeggio_body` rules) is the model's `direction` (`up` = arrowhead at top,
+  low-to-high roll); GPIF names the low-to-high roll `Down`, so the builder inverts the printed
+  direction — do not "fix" that back (`techniques.md` → Arpeggio direction and duration scale).
+  Printed scores carry no roll speed: the builder spreads the chord over half of the event's own
+  tick value (`pdf-model-schema.md`, `arpeggios`), and the GPIF stores that on its 480-tick scale.
 - **Pitch spelling** follows the source: read the letter/accidental from the notehead position and
   the in-bar accidental state, keep enharmonics as printed (`B#`, `E#`, `F##`), and write double
   sharp as `x`. alphaTab alone spells by key signature; the builder rewrites both pitch properties
@@ -331,7 +343,7 @@ the real acceptance test for RSE/MIDI sound and GP-specific display semantics.
 
 ## Rule and sample library
 
-`data/glyph-rules.json` is the single machine-readable glyph source. Widths and heights are multiples
+`toolkit/data/glyph-rules.json` is the single machine-readable glyph source. Widths and heights are multiples
 of staff space, never fixed pixels. Each rule has an id, label, inclusive geometry bounds, status and
 short evidence. Multiple rules may share a label for renderer variants; ambiguous classifications
 must remain reviewable. Rules named `*.pdfkit` / `*.generic` cover two earlier renderers; the
@@ -364,9 +376,9 @@ For every proposed rule:
    example inner ellipse, stem attachment, dot position, or tick total).
 4. Run extraction, model audit, GP build and independent GPIF audit on the job copy. After the
    rule is merged into the installed skill, run `node <skill>/scripts/selfcheck.mjs`.
-5. During the job add the rule to the job copy's `data/glyph-rules.json` only. At wrap-up put it in
-   the change note (`job_copy.py <job> --diff`), and merge into the installed skill's
-   `data/glyph-rules.json` only when the user agrees to update the skill.
+5. During the job add the rule to the job copy only (`toolkit/data/glyph-rules.json`; job-copy
+   rules in `SKILL.md`). At wrap-up put it in the change note (`job_copy.py <job> --diff`), and
+   merge it into the installed skill only when the user agrees to update the skill.
 6. Promote `provisional` to `verified` only after an independent source or regression fixture confirms
    it. Merge duplicates; keep one meaning in one place. Store signatures or tiny generic examples,
    not full copyrighted pages, local paths, usernames, song-specific bar maps, or personal details.
@@ -401,12 +413,12 @@ its launcher (a command or a launcher script that sets the jar classpath and `TE
 have `audiveris` on PATH; Java 21+ is required. Without a launcher the wrapper exits with code 3.
 
 ```powershell
-bash scripts/omr_audiveris.sh work/scan.pdf --out work/omr/run  # prints the exported .mxl path (images: one per page)
-python -I scripts/omr_mxl_model.py work/omr/run/scan.mxl -o work/transcription/score.json
-python -I scripts/pdf_transcribe.py audit work/transcription/score.json
-node scripts/gp_from_pdf_model.mjs work/transcription/score.json -o out.gp
-node scripts/gp_verify.mjs out.gp
-python -I scripts/pdf_gp_audit.py out.gp work/transcription/score.json
+bash toolkit/scripts/omr_audiveris.sh work/scan.pdf --out work/omr/run  # prints the exported .mxl path (images: one per page)
+python -I toolkit/scripts/omr_mxl_model.py work/omr/run/scan.mxl -o work/transcription/score.json
+python -I toolkit/scripts/pdf_transcribe.py audit work/transcription/score.json
+node toolkit/scripts/gp_from_pdf_model.mjs work/transcription/score.json -o out.gp
+node toolkit/scripts/gp_verify.mjs out.gp
+python -I toolkit/scripts/pdf_gp_audit.py out.gp work/transcription/score.json
 ```
 
 The converter never hides OMR errors; every repair is in `warnings` (and unrepresentable marks in

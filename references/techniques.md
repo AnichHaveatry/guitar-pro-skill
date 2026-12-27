@@ -69,10 +69,26 @@ fret 4/5/6 (fret 4 also has `slideIn: "below"`), and `slideOut: "up"` on fret 7.
 | Dots | `Rhythm/AugmentationDot count` | `dots: 1\|2` | `{d}` / `{dd}` |
 | Grace notes | `<GraceNotes>OnBeat\|BeforeBeat</GraceNotes>` on its own beat | `grace: "onBeat"\|"beforeBeat"` on the grace beat (consumes 0 ticks) | `{gr ob}` / `{gr bb}` |
 | Arpeggio down / up | `<Arpeggio>Down\|Up</Arpeggio>` + `XProperty 687931393` (GP duration: 480 ticks/quarter, 30..480 = 64th..quarter), `687931394` = 1 | `arpeggio: "down"\|"up"`, `arpDur` (GP value, e.g. 226) | `{ad N}` / `{au}` (alphaTab ticks, 960/quarter = 2 × `arpDur`, e.g. `{ad 452}`) |
-| Brush up / down | `Properties/Property Brush/Direction` + `XProperty 687935489` (duration ticks), `687935490` = 1 | `brush: "up"\|"down"`, `brushDur` | `{bu 30}` / `{bd}` |
+| Brush up / down | `Properties/Property Brush/Direction` + `XProperty 687935489` (duration ticks), `687935490` = 1 | `brush: "up"\|"down"`, `brushDur` (alphaTab scale) | `{bu 30}` / `{bd}` |
 | Dynamic | `<Dynamic>MF</Dynamic>` | `dynamic: "mf"` | `{dy mf}` (alphaTab default is `f`, so the compiler always emits it) |
 | Simile | `Bar/SimileMark Simple` + `Voices -1 -1 -1 -1` | `simile: "simple"`, `voices: []` | not expressible → set on the alphaTab model and strip beats from the GPIF |
 | Triplet feel | `MasterBar/TripletFeel Triplet16th` | `tripletFeel: "triplet16th"` | set on the alphaTab model (`MasterBar.tripletFeel`) |
+
+### Arpeggio direction and duration scale
+
+- **Direction**: GPIF `Down` (alphaTab `ArpeggioDown`, 4) is the low-to-high roll, drawn with the
+  arrowhead at the top pointing up; `Up` (3) is the high-to-low roll (arrowhead at the bottom).
+  alphaTab's brush renderer and GPIF writer use case 3/4 the same way. A printed up-arrow maps to
+  `Down` (see `pdf-transcription.md` for the reading rule).
+- **Duration**: GP's arpeggio duration (`XProperty 687931393`) counts **480 ticks per quarter**
+  (30..480 = 64th..quarter, GP6 `setByGP6Standard`; `687931394` = 1), while alphaTab's
+  `Beat.brushDuration` / `{ad N}` counts 960. IR `arpDur` keeps GP's value: `irFromAlphaTab` divides
+  by 2 and `alphaTexFromIr` multiplies by 2. `Gp7Exporter` writes arpeggio durations under the brush
+  id (`687935489`) and on the 960 scale; `postProcessGpif` rewrites the ids and halves the value
+  (`alphaTab 360 → 180`). Copying the alphaTab value straight through makes the roll twice as long
+  as intended when opened in Guitar Pro. `brushDur` stays on alphaTab's 960 scale.
+- The PDF builder's roll speed for a printed arpeggio (half the event's tick value) is a
+  model-contract rule: `pdf-model-schema.md` (`arpeggios`).
 
 ## alphaTab 1.9.0 `Gp7Exporter` quirks handled by `postProcessGpif`
 
@@ -83,11 +99,8 @@ fret 4/5/6 (fret 4 also has `slideIn: "below"`), and `slideOut: "up"` on fret 7.
    `Property name="Harmonic"><Enable/></Property`.
 2. **XProperty ids and arpeggio duration scale** — alphaTab writes arpeggio durations under the brush id (`687935489`). Rewritten
    to GP's arpeggio ids (`687931393` duration, `687931394` = 1) and brush ids (`687935489`,
-   `687935490`). GP's arpeggio duration counts **480 ticks per quarter** (30..480 = 64th..quarter,
-   GP6 `setByGP6Standard`), while alphaTab's `Beat.brushDuration` / `{ad N}` counts 960; the
-   rewritten value is therefore `brushDuration / 2`. IR `arpDur` keeps GP's value: `irFromAlphaTab`
-   divides by 2, `alphaTexFromIr` multiplies by 2. Copying the alphaTab value straight through makes
-   the roll twice as long as intended when opened in Guitar Pro.
+   `687935490`), with the value halved into GP's 480-ticks-per-quarter scale (see "Arpeggio
+   direction and duration scale" above).
 3. **Empty / simile bars** — alphaTab always needs a rest beat; its GPIF then contains a voice/beat.
    Stripped to `<Voices>-1 -1 -1 -1</Voices>` with the voice/beat/note elements removed.
 4. **Sound program** — `Sounds/Sound/MIDI/Program` is written from the default program before the
@@ -95,18 +108,37 @@ fret 4/5/6 (fret 4 also has `slideIn: "below"`), and `slideOut: "up"` on fret 7.
 5. **FretCount** — hard-coded `<Fret>24</Fret>`; rewritten to `<Number>fretCount</Number>`.
 6. **Tuning/Instrument** — written as `Bass` for standard tuning; rewritten to `Guitar` (or `Bass`
    for programs 32–39).
-7. **Accepted quantisation**: middle bend offsets to 1/60 steps (12 → 12.5 %); grace-beat duration
-   copied from the following beat (e.g. 32nd → eighth; the grace flag and its notes are preserved).
-   (What recompiling does not carry over from the source is listed in `SKILL.md` → Known limits.)
+
+### Accepted quantisation (reported as warnings, not patched)
+
+Middle bend offsets to 1/60 steps (12 → 12.5 %); grace-beat duration copied from the following beat
+(e.g. 32nd → eighth; the grace flag and its notes are preserved). What recompiling does not carry
+over from the source is listed in `SKILL.md` → Known limits.
 
 ## alphaTab model notes (for maintainers)
 
-- alphaTab internal `note.string` is reversed: `note.string = nStrings - IR.string + 1`
-  (string 6 = highest). GPIF exporter writes `note.string - 1` as GPIF `String`.
-- `\tuning` in alphaTex lists strings **highest → lowest** using scientific pitch names (`E4 B3 G3 D3 A2 E2`)
-  even though the model stores `stringTuning.tunings` and GPIF `Pitches` low → high.
+- The model API (`new alphaTab.model.Score()` etc.) needs `score.finish(settings)` before
+  `new alphaTab.exporter.Gp7Exporter().export(score, settings)`.
+- `MasterBar.keySignature` has a setter that requires the master bar to be linked to a score
+  (add it with `score.addMasterBar(mb)` first, or set keys by patching the GPIF/text).
 - `score.tempo` is a getter in alphaTab 1.9 (tempo lives in `masterBars[0].tempoAutomations`);
-  the initial tempo comes from the alphaTex `\tempo` header — do not assign `score.tempo`.
+  the initial tempo comes from the alphaTex `\tempo` header — do not assign `score.tempo`. Add a
+  tempo automation with `M.Automation.buildTempoAutomation(false, ratioPosition, value, reference)`
+  (reference index and GPIF `<Value>` semantics: `notation-marks.md`, Tempo).
+- `score.stylesheet.hideDynamics = true` hides dynamic marks in the rendered SVG/TAB preview.
+- Non-stringed notes: set `note.octave = floor(midi/12)`, `note.tone = midi%12` and leave
+  `note.string`/`note.fret` unset (`NaN`); `note.isPiano` is then true.
+- alphaTab internal `note.string` is reversed relative to IR/alphaTex: `note.string = nStrings -
+  IR.string + 1` (alphaTab 1 = lowest, nStrings = highest; IR/alphaTex 1 = highest). GPIF
+  `<String>` is 0-based from the lowest string; the exporter writes `note.string - 1`, and
+  `getStringTuning` resolves `tuning[len - (string-1) - 1]`. The IR's `string` stays 1 = highest
+  (see `ir-schema.md`).
+- **Equal voice count per staff**: `Voice._chain` links a bar's last beat to
+  `nextBar.voices[this.index]` — if a bar has fewer voices than the next bar, `score.finish()` /
+  rendering throws `Cannot read properties of undefined (reading 'beats')`. Give every bar of a
+  staff the same number of voices (pad with an empty rest voice, e.g. two voices everywhere).
+- `\tuning` in alphaTex lists strings **highest → lowest** using scientific pitch names (`E4 B3 G3
+  D3 A2 E2`) even though the model stores `stringTuning.tunings` and GPIF `Pitches` low → high.
 - `\title`, `\artist`, `\album` can be set directly on the score after import; track name and
   `playbackInfo.program` on the track; `masterBar.timeSignature*`, `keySignature`,
   `keySignatureType`, `tripletFeel`; `bar.simileMark`.

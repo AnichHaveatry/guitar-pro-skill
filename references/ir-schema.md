@@ -102,11 +102,9 @@ tone; offsets are percentages (0–100) of the beat duration.
 | `middleOffset1` / `middleOffset2` | 0 / `middleOffset1` | start/end offsets of the middle plateau (equal for a single peak) |
 | `destination` / `destinationOffset` | — / 100 | final bend value and its offset |
 
-Examples:
-
-- full-tone bend: `{"origin":0,"originOffset":0,"middle":50,"middleOffset1":12,"middleOffset2":12,"destination":100,"destinationOffset":25}`
-- full-tone bend then release: `{"origin":0,"originOffset":0,"middle":100,"middleOffset1":17,"middleOffset2":34,"destination":0,"destinationOffset":50}`
-- plain rise to a half tone: `{"origin":0,"destination":50}`
+Example: plain rise to a half tone — `{"origin":0,"destination":50}`. The canonical full/half-tone
+bend and bend-with-release shapes that round-trip exactly are listed in `gpif-quirks.md`
+("Bend shapes"); stick to those.
 
 ## Worked example (drop D, 2 bars + simile)
 

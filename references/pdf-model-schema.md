@@ -103,31 +103,24 @@ rest; prove it against the source.
 - `ottavas`: `{staff, direction, beats}`. `direction: up` adds 12 to sounding MIDI and displays `8va`;
   `down` subtracts 12 and displays `8vb`. Rest events need no ottava property. Beat entries may
   carry `voice` (default 0).
-- `arpeggios`: `{bar, staff, event, direction}`, plus optional `voice` (default 0). `direction` is the printed arrowhead side in the
-  source: `up` = arrowhead at the top, chord rolled low to high; `down` = arrowhead at the bottom.
-  GPIF/alphaTab name the low-to-high roll `Down` (`ArpeggioDown` draws the top, upward arrowhead), so
-  the builder writes `Down` for `up` and the audit expects the same. `null` (arrowhead without a
-  body) falls back to `up` with a builder warning. A printed score has no roll speed: the builder
-  sets alphaTab's `brushDuration` (960 ticks/quarter) to half of the event's own tick value
-  (dots and tuplets included, e.g. quarter chord → 480); `postProcessGpif` writes GP's own
-  480-ticks-per-quarter `687931393` = `brushDuration / 2` = event ticks / 4 (quarter chord → 240),
-  and the audit expects that same stored value.
-- `pedals`: `{bar, ratio, type}` where `type` is `down` or `up`, ratio is within `[0, 0.999]`, and the
-  marker belongs to the lower staff. Positions are beat positions, not bar-width proportions: the
-  `Ped.` text x and the line's end-hook x are mapped onto the beat ticks of that bar using the
-  notehead x anchors of both staves. The press lands on the first beat whose leftmost note starts at
-  or right of the text; a `Ped.` printed after a bar's last note and before the barline presses the
-  next bar at ratio 0.0. The release lands on the start of the next beat after the last note under
-  the line, or `0.999` when the line reaches the bar end — a hook overlapping or abutting the last
-  notehead still covers it (boundary rules: `pdf-transcription.md`, "Sustain pedal range"). A release and
-  the next press on the same beat (pedal change) are merged into one continuous pedal: Guitar Pro
-  keeps one automation per position and cannot re-press there, while every note between the two
-  spans stays covered. To keep an audible re-press, write `up` at `ratio − 0.001` and `down` at the
-  beat ratio: alphaTab drops one marker when an `up` and a `down` share a ratio.
-- `tempo`: `{bar, bpm}`, optional `text` for printed tempo words (written as a CDATA `<Text>` in the
-  tempo automation before `<Value>`, the form Guitar Pro writes, e.g.
-  `<Text><![CDATA[Andante rusticana]]></Text>`; `postProcessGpif` produces it). If absent, the
-  builder uses 120 with a warning; prefer an explicit value.
+- `arpeggios`: `{bar, staff, event, direction}`, plus optional `voice` (default 0). `direction` is
+  the printed arrowhead side in the source: `up` = arrowhead at the top, chord rolled low to high;
+  `down` = arrowhead at the bottom. GPIF/alphaTab name the low-to-high roll `Down`, so the builder
+  writes `Down` for `up` and the audit expects the same (naming and duration scale:
+  `techniques.md` → Arpeggio direction and duration scale). `null` (arrowhead without a body) falls
+  back to `up` with a builder warning. A printed score has no roll speed: the builder sets
+  alphaTab's `brushDuration` to half of the event's own tick value (dots and tuplets included,
+  e.g. quarter chord → 480), and the audit expects the GPIF-stored duration that follows from it
+  (quarter chord → 240).
+- `pedals`: `{bar, ratio, type}` where `type` is `down` or `up`, ratio is within `[0, 0.999]`, and
+  the marker belongs to the lower staff. `ratio` is a beat position inside the bar (beat tick / bar
+  ticks), never a bar-width proportion. How printed `Ped.` text, release hooks, pedal changes and
+  cross-bar or whole-bar pedals map to ratios is defined in `pdf-transcription.md` ("Sustain pedal
+  range", under Faithful-reading rules); a release and re-press on one beat is written as `up` at
+  `ratio − 0.001` and `down` at the beat ratio (Guitar Pro keeps one pedal marker per position).
+- `tempo`: `{bar, bpm}`, optional `text` for printed tempo words (written as a CDATA `<Text>` before
+  `<Value>` so Guitar Pro displays them; `postProcessGpif` produces it — see `gpif-quirks.md`,
+  Tempo text order). If absent, the builder uses 120 with a warning; prefer an explicit value.
 - `master`: optional `repeatStart: [bar]`, `repeatEnd: [{bar, count}]`,
   `alternateEndings: [{bar, value}]`, `doubleBars: [bar]`,
   `fermatas: [{bar, type, offset}]` (where `type` is `Short`/`Medium`/`Long` and `offset` is the tick
@@ -170,5 +163,6 @@ rest; prove it against the source.
   `kind: "dynamic", detail: "sfp"` or `kind: "articulation", detail: "staccatissimo"`. Review and
   enter in Guitar Pro by hand; nothing silently disappears without this entry or a warning.
 
-`examples/pdf_score_example.json` is a minimal executable example covering the model, GP builder and
-independent audit. Run `node scripts/selfcheck.mjs` after changing the schema, rules, builder or audit.
+`<skill>/examples/pdf_score_example.json` is a minimal executable example covering the model, GP
+builder and independent audit. Run `node <skill>/scripts/selfcheck.mjs` after changing the schema,
+rules, builder or audit.

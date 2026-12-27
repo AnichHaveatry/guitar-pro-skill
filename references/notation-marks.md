@@ -186,26 +186,11 @@ that bar (not on the beat):
   the writer ignores them.
 - **One marker per position**: Guitar Pro keeps a single pedal automation per position, so two
   markers sharing a ratio collapse — the later re-press is lost and the rest of the bar plays
-  without pedal. A printed pedal **change** (`Ped. ─┐ Ped. ─┐` with the release hook touching the
-  next `Ped.`) is a release plus an immediate re-press on the same beat. Guitar Pro has no such
-  state on one beat; every note between the first press and the last release stays framed by the
-  pedal, so merge the touching spans into one continuous Down → Up covering the whole range.
-  When markers with different positions are built, `up` is emitted before `down` on a ratio tie
-  (alphaTab `finish()` turns a later `Down` on the same ratio into nothing).
-- In a printed score the `Ped.` text gives the Down position (coverage starts at the first beat
-  whose leftmost note starts at/right of the text) and the line's end hook gives the Up position
-  (the start of the next beat after the last note under the line, or `~0.999` at a bar end);
-  unlike the text, the printed glyph x of the start is not the ratio itself — map both x positions
-  to beat ticks with the notehead anchors of the bar's staves.
-- **Pedal held across bars / lines**: a release marker is the end of the pedal — write Down in the
-  bar of the press and Up in the bar of the release (e.g. Down `0` in bar 3, Up `0.999` in bar 4
-  for one pedal spanning two bars); the reader fills the bars in between with Hold markers. A
-  printed `(Ped.)` in parentheses at the start of a line means the pedal from the previous line
-  is still held; it is not a new press.
-- **Whole-bar pedals**: GP draws the pedal line from the Down marker position, so a source that
-  prints one `Ped. ───┐` per bar covering the whole bar must be written as Down at ratio `0`
-  and Up at `~0.999` for each covered bar. The `Ped.` word sits right of the clef/key/time
-  margin (≈ 0.1–0.4 of the bar width); use the mapped beat position, not the raw x offset.
+  without pedal. When markers with different positions are built, `up` is emitted before `down`
+  on a ratio tie (alphaTab `finish()` turns a later `Down` on the same ratio into nothing).
+- How a printed score's `Ped.` text, release hook, pedal changes and cross-bar or whole-bar pedals
+  map to `Bar`/`Position` is defined in `pdf-transcription.md` ("Sustain pedal range", under
+  Faithful-reading rules); the model field contract is in `pdf-model-schema.md` (`pedals`).
 
 ## Tempo and tempo changes
 
@@ -230,14 +215,11 @@ alphaTab: `M.Automation.buildTempoAutomation(false, ratioPosition, value, refere
 <Visible>true</Visible><Value>102 2</Value>` → `…<Value>68 3</Value>`) or verify the result in GP.
 Tempo automations live on the MasterBar where the change starts; `Position` is the ratio in bar.
 
-Tempo words (`Andante`, `Allegretto` …) are an optional `<Text>` in the same tempo `<Automation>`.
-Guitar Pro reads automation fields **in order** and expects GP's own serialization:
-`<Visible>true</Visible><Text><![CDATA[…]></Text><Value>…</Value>`. alphaTab's `Gp7Exporter`
-emits `<Text>` after `<Value>` as a plain text node — the words never show in Guitar Pro even
-though alphaTab's preview renders them. `postProcessGpif` moves `<Text>` before `<Value>` and
-rewrites it as a CDATA section; read the words from the model's `tempo[].text` and set
-`automation.text` on the built tempo automation. (An order-only fix without CDATA still did not
-display in GP; the CDATA form matches a GP-saved file byte for byte.)
+Tempo words (`Andante`, `Allegretto` …) are an optional `<Text>` in the same tempo `<Automation>`;
+Guitar Pro reads automation fields in order and needs GP's own serialization. Field order, the
+CDATA form and the `Gp7Exporter` / `postProcessGpif` fix are in `gpif-quirks.md` (Tempo text
+order); read the words from the model's `tempo[].text` and set `automation.text` on the built
+tempo automation.
 
 ## Clef changes and key / time changes
 
@@ -285,7 +267,8 @@ Menus are localised (Chinese UI): 文件 编辑 音轨 小节 音符 音效 区�
 - `Note` (non-stringed): GP adds `<Property name="String">` and
   `<Property name="Fret"><Fret>-2147483648</Fret></Property>` (INT_MIN = “no fret”) when the file's
   note had none, and drops `Octave`/`Tone`. It does **not** compute the fret position — a piano
-  note left with `Fret = -2147483648` is silent in MIDI mode (see `gpif-quirks.md`).
+  note left with `Fret = -2147483648` is silent in MIDI mode (see `gpif-quirks.md`). Never rely on
+  GP to fill in the fret position.
 - `MasterBar`: `<Fermatas>` before `<Bars>`; `Bar`: `<Clef>` before `<Voices>`.
 - Identical beats/notes/rhythms/voices are **pooled**: e.g. `<Voice><Beats>0 1 0 2</Beats>` —
   don't diff GP-saved files by id.

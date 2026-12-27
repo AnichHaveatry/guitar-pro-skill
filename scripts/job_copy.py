@@ -1,13 +1,14 @@
 #!/usr/bin/env python
-"""Create or compare a job-directory copy of the toolkit (scripts/, data/, node_modules).
+"""Create or compare a job-directory copy of the toolkit (scripts/, data/, examples/, node_modules).
 
 Usage:
-  python -I <skill>/scripts/job_copy.py <job_dir>          # -> <job_dir>/toolkit/{scripts,data,node_modules}
+  python -I <skill>/scripts/job_copy.py <job_dir>          # -> <job_dir>/toolkit/{scripts,data,examples,node_modules}
   python -I <skill>/scripts/job_copy.py <job_dir> --diff   # list how the job copy differs from the skill
 
-Run every job command from <job_dir>/toolkit/scripts/... . Edit the job copy freely while working on
-the score; the installed skill stays untouched. At wrap-up use --diff, write a change note, and ask
-the user whether to merge the changes back into the skill.
+Run every job command from <job_dir> using toolkit/scripts/... (examples live in toolkit/examples/).
+Edit the job copy freely while working on the score; the installed skill stays untouched. At
+wrap-up use --diff, write a change note, and ask the user whether to merge the changes back into
+the skill.
 """
 import filecmp
 import hashlib
@@ -18,7 +19,7 @@ import sys
 from pathlib import Path
 
 SKILL = Path(__file__).resolve().parent.parent
-COPIED = ("scripts", "data")
+COPIED = ("scripts", "data", "examples")
 
 
 def _hash(path):

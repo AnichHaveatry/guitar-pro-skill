@@ -45,7 +45,7 @@ program 0, track name e.g. `Piano`. GP still stores every staff as if it had str
   non-stringed staves (staff 0 → standard guitar, staff 1 → 5-string bass) but labels both
   `Instrument` as `Bass`, leaves `PartialCapoStringFlags` empty, and (because `score.finish()`
   assigns a fingering) writes unrelated `String`/`Fret` pairs on the notes (not matching the
-  Midi number). Fix the GPIF with `postProcessPianoGpif(gpifXml)` from `scripts/gp_lib.mjs`
+  Midi number). Fix the GPIF with `postProcessPianoGpif(gpifXml)` from `toolkit/scripts/gp_lib.mjs`
   (rewrites the two staff tunings to the GP-native form above, recomputes `String`/`Fret` per note
   from `Midi` and the tuning of the staff the note sits on, and rewrites the note properties to
   the GP-native `ConcertPitch, Fret, Midi, String, TransposedPitch`).
@@ -75,7 +75,7 @@ program 0, track name e.g. `Piano`. GP still stores every staff as if it had str
   All of this is now done by `postProcessPianoGpif` + `applyGpRsePatch`; with the GP-native track skeleton the RSE playback was confirmed correct in GP 8. Playback in **MIDI** mode is a separate requirement: the notes also need the `String`/`Fret` position described above, or MIDI stays silent even when RSE is correct (switching the sound source in GP only changes `<AudioEngineState>`).
   GP-saved child order: `Track = Name…, Transpose, RSE, ForcedSound, Sounds, MidiConnection,
   PlaybackState, AudioEngineState, Lyrics, Staves, Automations`; `MasterTrack = Tracks, Automations, RSE`.
-  Call `applyGpRsePatch(gpifXml)` (from `scripts/gp_lib.mjs`, right after `postProcessPianoGpif`): it
+  Call `applyGpRsePatch(gpifXml)` (from `toolkit/scripts/gp_lib.mjs`, right after `postProcessPianoGpif`): it
   swaps alphaTab's `<Sounds>`/`<RSE>`/`<MidiConnection>`/`<AudioEngineState>` for `PIANO_RSE_PATCH`
   (verbatim from the GP-created Acoustic Piano file) and the Sound automation value. Keeps
   `gp_verify` passing; playback in GP itself still needs the user's confirmation.
@@ -86,7 +86,7 @@ program 0, track name e.g. `Piano`. GP still stores every staff as if it had str
   (flats for negative keys) so Guitar Pro spells the notes with flats like the source score.
 - **What cannot be checked locally**: actual playback in Guitar Pro. `gp_verify` only proves the
   structure/notes are consistent. Have the user open and play-test a piano file in Guitar Pro
-  before investing in a long transcription (see SKILL.md "Working method").
+  before investing in a long transcription (see `SKILL.md`, Workflow F step 3).
 
 ## Percussion (drum kit) tracks and percussion GPIF
 
@@ -168,7 +168,7 @@ probe exports. A drum-kit track is one staff (`Staves/Staff` with the usual 6-ze
   writes ~15 keys, a GP8 piano file had 654): 4-byte big-endian entry count, then per entry
   `keyLen (1 B) | key (UTF-8) | type (1 B) | value`; types `0` bool (1 B), `1` int32 BE, `2` float32
   BE, `3` string (2-byte BE length + UTF-8), `4/5` two-float point (8 B), `6` bounds (16 B), `7`
-  RGBA (4 B). `scripts/gp_binary_stylesheet.py <file.gp> --list [--filter S] | --get KEY | --set
+  RGBA (4 B). `toolkit/scripts/gp_binary_stylesheet.py <file.gp> --list [--filter S] | --get KEY | --set
   KEY=VALUE -o out.gp [--drop-gp8-stylesheets]` reads/patches it and repacks the container.
 - **Track-name / short-name direction is defined only in BinaryStylesheet**, not in GPIF
   `<ShortName>` / `<Name>` (those hold the text). Two booleans:
@@ -185,62 +185,28 @@ probe exports. A drum-kit track is one staff (`Staves/Staff` with the usual 6-ze
 
 ## alphaTab model / exporter notes
 
-- The model API (`new alphaTab.model.Score()` etc.) needs `score.finish(settings)` before
-  `new alphaTab.exporter.Gp7Exporter().export(score, settings)`.
-- `MasterBar.keySignature` has a setter that requires the master bar to be linked to a score
-  (add it with `score.addMasterBar(mb)` first, or set keys by patching the GPIF/text).
-- `score.tempo` is read-only in 1.9; add the initial tempo with
-  `mb.tempoAutomations.push(M.Automation.buildTempoAutomation(false, 0, 120, 2))`.
-- `score.stylesheet.hideDynamics = true` hides dynamic marks in the rendered SVG/TAB preview.
-- Non-stringed notes: set `note.octave = floor(midi/12)`, `note.tone = midi%12` and leave
-  `note.string`/`note.fret` unset (`NaN`); `note.isPiano` is then true.
-- Stringed notes: `note.string` is reversed relative to IR/alphaTex (1 = highest in IR;
-  alphaTab internal `string = nStrings - IR.string + 1`).
-- **GPIF `<String>` is 0-based from the LOWEST string** (0 = low E, 5 = high E); alphaTab's
-  `note.string` is 1-based from the lowest string (`getStringTuning = tuning[len - (string-1) - 1]`,
-  GPIF `String = note.string - 1`). The IR's `string` stays 1 = highest (see `ir-schema.md`).
-- **Equal voice count per staff**: `Voice._chain` links a bar's last beat to
-  `nextBar.voices[this.index]` — if a bar has fewer voices than the next bar, `score.finish()` /
-  rendering throws `Cannot read properties of undefined (reading 'beats')`. Give every bar of a
-  staff the same number of voices (pad with an empty rest voice, e.g. two voices everywhere).
-- **Tempo automations**: `M.Automation.buildTempoAutomation(isLinear, ratioPosition, value,
-  reference)` with `reference` 1..5 → `references = [_, .5, 1, 1.5, 2, 3]` (`1`=eighth,
-  `2`=quarter, `3`=dotted quarter, `4`=half, `5`=dotted half); `automation.value = value ×
-  references[reference]` (quarter bpm). The exporter **always** writes
-  `<Value>${automation.value|0} 2</Value>` — the reference note is lost; see
-  `notation-marks.md` (Tempo) for the GPIF text to patch for ♩. = 68.
 - **Tempo text order**: a tempo automation's optional `<Text>` (tempo words) must come before
   `<Value>` and be a CDATA section, as in GP's own files
   (`<Visible>true</Visible><Text><![CDATA[Andante rusticana]]></Text><Value>75 2</Value>`);
   `Gp7Exporter` writes it after `<Value>` as a plain text node, and Guitar Pro then does not show
   the words (alphaTab's preview still does). `postProcessGpif` reorders and CDATA-wraps it;
-  `selfcheck` asserts the form.
-- **Display transposition / ottava**: `Track/<Transpose><Octave>o</Octave><Chromatic>c` maps to
+  `selfcheck` asserts the form. (Tempo `<Value>` reference semantics: `notation-marks.md`, Tempo.)
+- **Display transposition / ottava**: `Track/<Transpose><Octave>o</Octave><Chromatic>c>` maps to
   `staff.displayTranspositionPitch = o*12 + c` on import (alphaTab's alphaTex import defaults
-  guitar programs 24–35 to −12, i.e. `<Octave>-1</Octave>`). Display formula (also in
-  `notation-marks.md`):
-  `displayed = realValue − shift(beat.ottava) − shift(bar.clefOttava) − displayTranspositionPitch`;
-  playback, `<Midi>` and `<ConcertPitch>` are `realValue` (sounding), `<TransposedPitch>` is the
-  displayed pitch. `Gp7Exporter._writeTransposedPitch` uses `note.displayValueWithoutBend`
-  (i.e. it reflects `beat.ottava` / `bar.clefOttava` / display transposition set in the model
-  **before** export). If the GPIF text is patched after export (clef ottava, transpose octave),
-  rewrite each note's `TransposedPitch` to match (e.g. ConcertPitch octave − 1).
-- After `Gp7Exporter` export the `<MasterBar>` has `<Fermatas>` after `<Bars>` and `<Bar>` has
-  `<Voices>` before `<Clef>`; GP's own files write `Key, Time, [Fermatas], Bars` and
-  `Clef, [Ottavia], Voices`. alphaTab's GPIF parser is name-based; GP's tolerance for the
-  alphaTab order was *(not exercised in GP)* — if a file is rejected, try reordering.
+  guitar programs 24–35 to −12, i.e. `<Octave>-1</Octave>`). `Gp7Exporter._writeTransposedPitch`
+  uses `note.displayValueWithoutBend`, so ottava / clef-ottava / display transposition set in the
+  model **before** export lands in `TransposedPitch`. If the GPIF text is patched after export
+  (clef ottava, transpose octave), rewrite each note's `TransposedPitch` to match (e.g.
+  ConcertPitch octave − 1); the display formula is in `notation-marks.md` (Ottava lines).
 - The GPIF reader ignores `<TransposeAs>` / `<Sharps>` inside `<Key>`; it reads only
   `<AccidentalCount>` and `<Mode>`.
 - **`gp_read` / `gp_verify` only look at a track's first staff** (`irFromAlphaTab` uses
   `tr.staves[0]`). For a 2-staff piano file the bass (lower) staff is NOT covered by the
   round-trip event diff or the structural checks — verify the lower staff separately (e.g.
   XML-level assertions on tick sums per bar, or a temporary single-staff build).
-- Beat/note `<Properties>` naming differences: GP re-saves add `TransposedPitchStemOrientation`
-  on beats and `PrimaryPickupVolume`/`PrimaryPickupTone` beat properties; alphaTab emits empty
-  `<Properties/>` and `<XProperties/>`. For piano notes GP's re-save drops `Octave`/`Tone`, and if
-  a note had no `String`/`Fret` GP adds a guessed `String` but leaves `Fret = -2147483648`
-  (INT_MIN) — which is what keeps such a file silent in MIDI mode (see above). Never rely on GP to
-  fill in the fret position.
+- alphaTab model API notes (`score.finish`, keySignature setter, `score.tempo`, non-stringed
+  notes, `note.string` mapping, equal voice count) live in `techniques.md` → alphaTab model notes.
+  What GP adds when it re-saves an alphaTab file is in `notation-marks.md`.
 
 ## Technique encodings that round-trip exactly (alphaTab 1.9.0 ↔ GP 8)
 
@@ -262,14 +228,10 @@ probe exports. A drum-kit track is one staff (`Staves/Staff` with the usual 6-ze
 - **Natural harmonic**: note `{string, fret}` with `marks.harmonic = {type: "natural"}`; `Midi` is
   the fretted pitch (`tuning + fret`). Fret 12 sounds the same pitch as the fretted note, fret 7
   sounds an octave above it. `gp_read`/`gp_verify` round-trip it; alphaTex is `{nh}`.
-- **Arpeggio / brush**: beat-level `arpeggio: "up"|"down"` + `arpDur`, `brush: "up"|"down"` +
-  `brushDur` (e.g. 226 rolled chord, 60 brush). `arpDur` is GP's arpeggio duration scale (480 ticks
-  per quarter, 30..480 = 64th..quarter); `brushDur` is alphaTab's 960-per-quarter scale.
-  `postProcessGpif` fixes the XProperty ids and halves the arpeggio duration into GP's scale
-  (alphaTab `brushDuration` 360 → `687931393` 180); a GP re-save writes the same 480-scale value back.
-  GPIF `Down` (alphaTab `ArpeggioDown`, 4) is the low-to-high roll, drawn with the arrowhead at the
-  top pointing up; `Up` (3) draws the arrowhead at the bottom pointing down (alphaTab's brush
-  renderer and GPIF writer case 3/4). Map a printed up-arrow to `Down`.
+- **Arpeggio / brush**: beat-level `arpeggio` + `arpDur` (GP 480-ticks-per-quarter scale) and
+  `brush` + `brushDur` (alphaTab 960 scale); direction naming, duration scaling, XProperty ids and
+  the exporter / `postProcessGpif` behaviour are in `techniques.md` → Arpeggio direction and
+  duration scale.
 - **Let ring / accent / vibrato / staccato / palm mute / tenuto** all round-trip as documented in
   `techniques.md`.
 
@@ -278,7 +240,7 @@ probe exports. A drum-kit track is one staff (`Staves/Staff` with the usual 6-ze
 - `gp_verify --render out.svg` renders one (possibly partial) SVG via `renderSvg`.
 - For multi-page previews listen to `ScoreRenderer.partialRenderFinished` (each event carries the
   SVG of one system), stack the partials into A4-proportioned pages and write one SVG per page
-  (see the `render_pages.mjs` pattern: insert `<style>text{font-family:Bravura;font-size:24px;stroke:none}</style>`
+  (see the `gp_render_pages.mjs` pattern: insert `<style>text{font-family:Bravura;font-size:24px;stroke:none}</style>`
   into each page, wrap it in a white `<rect>` background).
 - Rasterising the SVGs needs alphaTab's Bravura font, e.g.
   `resvg --use-font-file <alphaTab>/dist/font/Bravura.otf --background white -w 1100 in.svg out.png`.
