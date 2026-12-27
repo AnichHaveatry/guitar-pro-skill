@@ -55,6 +55,12 @@
     {"id":"outline.ottava.eight","label":"ottava_8","status":"provisional","match":{"op":["f"],"nc":[9,9],"nl":[0,0],"w":[1.1,1.34],"h":[1.44,1.76]},"evidence":["Digit 8 at the left end of a dashed ottava line"]},
     {"id":"outline.arpeggio.arrowhead","label":"arpeggio","status":"provisional","match":{"op":["f"],"nc":[17,17],"nl":[4,4],"w":[1.28,1.48],"h":[1.0,1.26]},"evidence":["Arrowhead of a rolled chord; the sixteenth rest sharing nc/nl is about twice as tall"]},
     {"id":"outline.arpeggio.body","label":"arpeggio_body","status":"provisional","match":{"op":["f"],"nc":[22,22],"nl":[2,2],"w":[0.58,0.74],"h":[0.98,1.14]},"evidence":["One wavy segment of an arpeggio squiggle; two to four segments stack vertically"]},
-    {"id":"outline.tempo.note","label":"tempo_note","status":"provisional","match":{"op":["f"],"nc":[5,5],"nl":[3,3],"w":[0.9,1.1],"h":[2.35,2.65]},"evidence":["Quarter-note symbol left of the tempo digits"]}
+    {"id":"outline.tempo.note","label":"tempo_note","status":"provisional","match":{"op":["f"],"nc":[5,5],"nl":[3,3],"w":[0.9,1.1],"h":[2.35,2.65]},"evidence":["Quarter-note symbol left of the tempo digits"]},
+    {"id":"rest.eighth.blob","label":"rest_eighth","status":"provisional","match":{"op":["f"],"nc":[13,13],"nl":[2,2],"w":[1.05,1.3],"h":[3.1,3.5]},"evidence":["Detached single-hook glyph (blob + curved tail); doubles as an unbeamed note flag when it sits at the stem free end, which the extractor tells apart by position"]},
+    {"id":"rest.quarter.zigzag","label":"rest_quarter","status":"provisional","match":{"op":["f"],"nc":[23,23],"nl":[10,10],"w":[0.88,1.02],"h":[2.8,3.15]},"evidence":["Zigzag quarter rest"]},
+    {"id":"accidental.natural.hollow","label":"natural","status":"provisional","match":{"op":["f"],"nc":[4,4],"nl":[9,9],"w":[0.6,0.78],"h":[2.4,2.8]},"evidence":["Hollow natural outline with a small inner path; printed left of the notehead it alters"]},
+    {"id":"dynamic.f.italic","label":"dynamic_f","status":"provisional","match":{"op":["f"],"nc":[36,36],"nl":[11,11],"w":[1.9,2.1],"h":[2.45,2.75]},"evidence":["Italic f; pairs with the narrow m (dynamic_m, nc 44 / nl 8) to its left to form mf; the pair aligns on the vertical centre, not the top edge"]},
+    {"id":"accent.wedge","label":"accent","status":"provisional","match":{"op":["f"],"nc":[8,8],"nl":[6,6],"w":[1.3,1.6],"h":[0.8,1.1]},"evidence":["Filled > wedge centred above or below a chord; one mark per chord"]},
+    {"id":"staccato.dot","label":"staccato_dot","status":"provisional","match":{"op":["f"],"nc":[6,6],"nl":[0,0],"w":[0.28,0.4],"h":[0.28,0.4]},"evidence":["Small filled dot centred above or below a chord; distinct from the augmentation dot rule (nc 4, nl 0)"]}
   ]
 }

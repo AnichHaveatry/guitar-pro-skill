@@ -1,8 +1,9 @@
 # `guitar-pro-pdf-score/1` model contract
 
 This JSON is the checkpoint between PDF extraction and GP building. Edit it (or its generator) rather
-than binary/XML output. The builder accepts one non-stringed track with `treble` and `bass` staves and
-one voice per staff; other layouts need another builder.
+than binary/XML output. The builder accepts one non-stringed track with `treble` and `bass` staves,
+each carrying one or more voices (`staff[staff]` for one voice, optional `voices[staff]` for several);
+other layouts need another builder.
 
 ## Top level
 
@@ -47,6 +48,11 @@ the GPIF `<Score>` element; whatever the source prints is passed in, absent fiel
 
 - Coordinates use the source PDF's top-left coordinate system. `x0`/`x1` are bar boundaries; event
   `x` and note `cx` support mark placement and tie identity.
+- Optional `voices`: `{"treble": [[event, ...], [event, ...]], "bass": [...]}` holds two or more
+  voices per staff (for example piano melody + accompaniment, or a sustained bass under moving
+  notes). When `voices[staff]` is present it takes precedence over `staff[staff]`, which stays the
+  single-voice fallback. A voice absent from a bar is padded with a whole-bar rest up to that
+  staff's maximum voice count; Guitar Pro holds four voice slots per staff bar.
 - `clef` is the clef the builder writes for the whole bar. When a staff changes clef mid-bar the source
   sequence is kept in `midbar_clefs[staff]` and `clef` holds the resolved choice: the clef with the
   smaller worst-case ledger stack for that bar's notes, ties keeping the bar-start clef (Guitar Pro
@@ -67,19 +73,23 @@ the GPIF `<Score>` element; whatever the source prints is passed in, absent fiel
   `|note.cx − tie.from.x| < 2` with equal midi, so distinct events need `cx` values at least 2 apart.
   Extracted models use pixel x; Audiveris-derived models use synthetic 4-unit spacing.
 
-Every staff in every bar must fill its capacity exactly. The builder rejects invalid tick sums.
-An underfull bar is not automatically an implicit rest; prove it against the source.
+Every voice of every staff in every bar must fill its capacity exactly (a staff without `voices` is
+one voice). The builder rejects invalid tick sums. An underfull bar is not automatically an implicit
+rest; prove it against the source.
 
 ## Marks
 
 - `ties`: `{from: {bar, staff, midi, x}, to: {bar, staff, midi, x}}`. Coordinates identify the exact
   chord member. Same-pitch arcs are candidates, not proof of ties.
-- `dynamics`: `{bar, staff, event, value, x}`. Values `ppp` through `fff`. A mark persists on its own
-  staff until the next mark; it does not automatically affect the other staff.
+- `dynamics`: `{bar, staff, event, value, x}`, plus optional `voice` (default 0). Values `ppp`
+  through `fff`. A mark persists on its own staff and voice until the next mark; it does not
+  automatically affect the other staff.
 - `hairpins` / `dims`: `{staff, type, beats: [{bar, event}], ...}`; `type` is `cresc` or `decresc`.
+  Each beat entry may carry `voice` (default 0, or the mark's `voice`).
 - `ottavas`: `{staff, direction, beats}`. `direction: up` adds 12 to sounding MIDI and displays `8va`;
-  `down` subtracts 12 and displays `8vb`. Rest events need no ottava property.
-- `arpeggios`: `{bar, staff, event, direction}`. `direction` is the printed arrowhead side in the
+  `down` subtracts 12 and displays `8vb`. Rest events need no ottava property. Beat entries may
+  carry `voice` (default 0).
+- `arpeggios`: `{bar, staff, event, direction}`, plus optional `voice` (default 0). `direction` is the printed arrowhead side in the
   source: `up` = arrowhead at the top, chord rolled low to high; `down` = arrowhead at the bottom.
   GPIF/alphaTab name the low-to-high roll `Down` (`ArpeggioDown` draws the top, upward arrowhead), so
   the builder writes `Down` for `up` and the audit expects the same. `null` (arrowhead without a
@@ -94,7 +104,8 @@ An underfull bar is not automatically an implicit rest; prove it against the sou
   after the last note under the line, or `0.999` when the line reaches the bar end. A release and
   the next press on the same beat (pedal change) are merged into one continuous pedal: Guitar Pro
   keeps one automation per position and cannot re-press there, while every note between the two
-  spans stays covered.
+  spans stays covered. To keep an audible re-press, write `up` at `ratio − 0.001` and `down` at the
+  beat ratio: alphaTab drops one marker when an `up` and a `down` share a ratio.
 - `tempo`: `{bar, bpm}`. If absent, the builder uses 120 with a warning; prefer an explicit value.
 - `master`: optional `repeatStart: [bar]`, `repeatEnd: [{bar, count}]`,
   `alternateEndings: [{bar, value}]`, `doubleBars: [bar]`, and

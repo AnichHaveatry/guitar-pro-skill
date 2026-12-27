@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 // Build a two-staff non-stringed GP file from a guitar-pro-pdf-score/1 model.
+// Each bar/staff may carry `voices: [[events], ...]` (several voices per staff, e.g. piano melody +
+// accompaniment); `staff[staffName]` stays the single-voice fallback and the first voice.
 import fs from 'node:fs';
 import path from 'node:path';
 import * as alphaTab from '@coderline/alphatab';
@@ -25,14 +27,21 @@ function meterTicks(meter) {
   const [num, den] = meter.split('/').map(Number);
   return 3840 * num / den;
 }
+function voicesOf(bar, staff) {
+  const v = bar.voices?.[staff];
+  if (Array.isArray(v) && v.length) return v;
+  return [bar.staff[staff]];
+}
 function validate(model) {
   if (model.format !== 'guitar-pro-pdf-score/1') throw new Error(`Unsupported model format ${model.format}`);
   const errors = [];
   for (const bar of model.bars) {
     for (const staff of ['treble', 'bass']) {
       if (!bar.staff?.[staff]) throw new Error(`Bar ${bar.no}: missing ${staff} staff`);
-      const total = bar.staff[staff].reduce((sum, event) => sum + ticksOf(event), 0);
-      if (total !== meterTicks(bar.time)) errors.push(`bar ${bar.no} ${staff}: ${total} != ${meterTicks(bar.time)} ticks`);
+      voicesOf(bar, staff).forEach((events, vi) => {
+        const total = events.reduce((sum, event) => sum + ticksOf(event), 0);
+        if (total !== meterTicks(bar.time)) errors.push(`bar ${bar.no} ${staff} v${vi}: ${total} != ${meterTicks(bar.time)} ticks`);
+      });
     }
   }
   if (errors.length) throw new Error(`Model tick validation failed:\n${errors.slice(0, 20).join('\n')}`);
@@ -90,18 +99,20 @@ for (const sourceBar of model.bars) {
 }
 
 const dynamicAt = new Map();
-for (const mark of model.dynamics || []) dynamicAt.set(`${mark.bar}:${mark.staff}:${mark.event}`, mark.value);
+for (const mark of model.dynamics || []) dynamicAt.set(`${mark.bar}:${mark.staff}:${mark.voice ?? 0}:${mark.event}`, mark.value);
 const hairpinAt = new Map();
 for (const mark of [...(model.hairpins || []), ...(model.dims || [])]) {
-  for (const beat of mark.beats) hairpinAt.set(`${beat.bar}:${mark.staff}:${beat.event}`, mark.type);
+  for (const beat of mark.beats) hairpinAt.set(`${beat.bar}:${mark.staff}:${beat.voice ?? mark.voice ?? 0}:${beat.event}`, mark.type);
 }
 const ottavaAt = new Map();
 for (const mark of model.ottavas || []) {
-  for (const beat of mark.beats) ottavaAt.set(`${beat.bar}:${mark.staff}:${beat.event}`, mark.direction || 'up');
+  for (const beat of mark.beats) ottavaAt.set(`${beat.bar}:${mark.staff}:${beat.voice ?? mark.voice ?? 0}:${beat.event}`, mark.direction || 'up');
 }
 const arpeggioAt = new Map();
-for (const mark of model.arpeggios || []) arpeggioAt.set(`${mark.bar}:${mark.staff}:${mark.event}`, mark.direction);
+for (const mark of model.arpeggios || []) arpeggioAt.set(`${mark.bar}:${mark.staff}:${mark.voice ?? 0}:${mark.event}`, mark.direction);
 const barObjects = { treble: [], bass: [] };
+const maxVoices = { treble: 1, bass: 1 };
+for (const b of model.bars) for (const st of ['treble', 'bass']) maxVoices[st] = Math.max(maxVoices[st], voicesOf(b, st).length);
 const noteRefs = new Map();
 let arpeggioDirectionsUnknown = 0;
 
@@ -113,73 +124,87 @@ for (const sourceBar of model.bars) {
     bar.keySignatureType = sourceBar.key?.mode === 'Minor' ? M.KeySignatureType.Minor : M.KeySignatureType.Major;
     (staffName === 'treble' ? staffT : staffB).addBar(bar);
     barObjects[staffName].push(bar);
-    const voice = new M.Voice();
-    bar.addVoice(voice);
-    const refs = [];
-    sourceBar.staff[staffName].forEach((event, eventIndex) => {
-      const beat = new M.Beat();
-      beat.duration = DUR[event.dur];
-      beat.dots = event.dots || 0;
-      if (event.tuplet) {
-        beat.tupletNumerator = event.tuplet[0];
-        beat.tupletDenominator = event.tuplet[1];
-      }
-      if (event.grace) beat.graceType = M.GraceType.BeforeBeat;
-      beat.dynamics = M.DynamicValue.MF;
-      if (event.kind === 'rest') {
-        beat.isEmpty = true;
-      } else {
-        const ottava = ottavaAt.get(`${sourceBar.no}:${staffName}:${eventIndex}`);
-        const shift = ottava === 'up' ? 12 : ottava === 'down' ? -12 : 0;
-        for (const sourceNote of event.notes) {
-          const midi = sourceNote.midi + shift;
-          const note = new M.Note();
-          note.octave = Math.floor(midi / 12);
-          note.tone = ((midi % 12) + 12) % 12;
-          if (sourceNote.staccato) note.isStaccato = true;
-          if (sourceNote.accent) note.accentuated = ACCENTUATION[sourceNote.accent] ?? M.AccentuationType.Normal;
-          beat.addNote(note);
-          refs.push({ midi, written: sourceNote.midi, x: sourceNote.cx, note });
+    const barVoices = voicesOf(sourceBar, staffName);
+    for (let voiceIndex = 0; voiceIndex < maxVoices[staffName]; voiceIndex++) {
+      const voice = new M.Voice();
+      bar.addVoice(voice);
+      const refs = [];
+      const voiceEvents = barVoices[voiceIndex] || [{ kind: 'rest', dur: 'whole', dots: 0, x: 0 }];
+      voiceEvents.forEach((event, eventIndex) => {
+        const beat = new M.Beat();
+        beat.duration = DUR[event.dur];
+        beat.dots = event.dots || 0;
+        if (event.tuplet) {
+          beat.tupletNumerator = event.tuplet[0];
+          beat.tupletDenominator = event.tuplet[1];
         }
-        if (ottava) beat.ottava = ottava === 'down' ? M.Ottavia._8vb : M.Ottavia._8va;
-        if (arpeggioAt.has(`${sourceBar.no}:${staffName}:${eventIndex}`)) {
-          const direction = arpeggioAt.get(`${sourceBar.no}:${staffName}:${eventIndex}`);
-          if (!direction) arpeggioDirectionsUnknown++;
-          // GPIF/alphaTab naming is inverted relative to the printed arrow: GPIF "Down" (BrushType.ArpeggioDown)
-          // draws the arrowhead at the top pointing up and rolls the chord low to high. The model's
-          // `direction` is the arrowhead direction in the source, so `up` maps to ArpeggioDown.
-          beat.brushType = direction === 'down' ? M.BrushType.ArpeggioUp : M.BrushType.ArpeggioDown;
-          // Printed scores carry no roll speed; spread the chord over half of its own tick value.
-          beat.brushDuration = Math.round(ticksOf(event) / 2);
+        if (event.grace) beat.graceType = M.GraceType.BeforeBeat;
+        beat.dynamics = M.DynamicValue.MF;
+        if (event.kind === 'rest') {
+          beat.isEmpty = true;
+        } else {
+          const ottava = ottavaAt.get(`${sourceBar.no}:${staffName}:${voiceIndex}:${eventIndex}`);
+          const shift = ottava === 'up' ? 12 : ottava === 'down' ? -12 : 0;
+          for (const sourceNote of event.notes) {
+            const midi = sourceNote.midi + shift;
+            const note = new M.Note();
+            note.octave = Math.floor(midi / 12);
+            note.tone = ((midi % 12) + 12) % 12;
+            if (sourceNote.staccato) note.isStaccato = true;
+            if (sourceNote.accent) note.accentuated = ACCENTUATION[sourceNote.accent] ?? M.AccentuationType.Normal;
+            beat.addNote(note);
+            refs.push({ midi, written: sourceNote.midi, x: sourceNote.cx, note, voice: voiceIndex });
+          }
+          if (ottava) beat.ottava = ottava === 'down' ? M.Ottavia._8vb : M.Ottavia._8va;
+          if (arpeggioAt.has(`${sourceBar.no}:${staffName}:${voiceIndex}:${eventIndex}`)) {
+            const direction = arpeggioAt.get(`${sourceBar.no}:${staffName}:${voiceIndex}:${eventIndex}`);
+            if (!direction) arpeggioDirectionsUnknown++;
+            // GPIF/alphaTab naming is inverted relative to the printed arrow: GPIF "Down" (BrushType.ArpeggioDown)
+            // draws the arrowhead at the top pointing up and rolls the chord low to high. The model's
+            // `direction` is the arrowhead direction in the source, so `up` maps to ArpeggioDown.
+            beat.brushType = direction === 'down' ? M.BrushType.ArpeggioUp : M.BrushType.ArpeggioDown;
+            // Printed scores carry no roll speed; spread the chord over half of its own tick value.
+            beat.brushDuration = Math.round(ticksOf(event) / 2);
+          }
         }
-      }
-      const hairpin = hairpinAt.get(`${sourceBar.no}:${staffName}:${eventIndex}`);
-      if (hairpin === 'cresc') beat.crescendo = M.CrescendoType.Crescendo;
-      else if (hairpin === 'decresc') beat.crescendo = M.CrescendoType.Decrescendo;
-      voice.addBeat(beat);
-    });
-    noteRefs.set(`${sourceBar.no}:${staffName}`, refs);
+        const hairpin = hairpinAt.get(`${sourceBar.no}:${staffName}:${voiceIndex}:${eventIndex}`);
+        if (hairpin === 'cresc') beat.crescendo = M.CrescendoType.Crescendo;
+        else if (hairpin === 'decresc') beat.crescendo = M.CrescendoType.Decrescendo;
+        voice.addBeat(beat);
+      });
+      noteRefs.set(`${sourceBar.no}:${staffName}:${voiceIndex}`, refs);
+    }
   }
 }
 
 for (const staffName of ['treble', 'bass']) {
   let current = M.DynamicValue.MF;
   for (const sourceBar of model.bars) {
-    const beats = barObjects[staffName][sourceBar.no - 1].voices[0].beats;
-    beats.forEach((beat, eventIndex) => {
-      const mark = dynamicAt.get(`${sourceBar.no}:${staffName}:${eventIndex}`);
-      if (mark) current = DYN[mark];
-      beat.dynamics = current;
+    const bar = barObjects[staffName][sourceBar.no - 1];
+    bar.voices.forEach((voice, voiceIndex) => {
+      voice.beats.forEach((beat, eventIndex) => {
+        const mark = dynamicAt.get(`${sourceBar.no}:${staffName}:${voiceIndex}:${eventIndex}`);
+        if (mark) current = DYN[mark];
+        beat.dynamics = current;
+      });
     });
   }
 }
 
 let tieCount = 0;
 for (const tie of model.ties || []) {
-  const find = (ref) => (noteRefs.get(`${ref.bar}:${ref.staff}`) || []).find(n => n.written === ref.midi && Math.abs(n.x - ref.x) < 2);
-  const source = find(tie.from);
-  const destination = find(tie.to);
-  if (!source || !destination) throw new Error(`Tie not found: ${JSON.stringify(tie)}`);
+  const find = (ref) => {
+    const keys = Object.keys(Object.fromEntries(noteRefs)).filter(k => k.startsWith(`${ref.bar}:${ref.staff}:`));
+    const hit = [];
+    for (const k of keys) for (const n of noteRefs.get(k) || []) if (n.written === ref.midi && Math.abs(n.x - ref.x) < 2) hit.push(n);
+    return hit;
+  };
+  const sources = find(tie.from);
+  const destinations = find(tie.to);
+  if (!sources.length || !destinations.length) throw new Error(`Tie not found: ${JSON.stringify(tie)}`);
+  // same voice preferred
+  const source = sources[0];
+  const destination = destinations.find(d => d.voice === source.voice) || destinations[0];
   source.note.tieDestination = destination.note;
   destination.note.isTieDestination = true;
   // alphaTab re-links a tie destination to the nearest earlier note of the same pitch unless the origin is explicit.
@@ -237,11 +262,13 @@ function patchModelSpelling(xml, model) {
   for (const bar of model.bars) {
     for (const staff of ['treble', 'bass']) {
       const list = [];
-      for (const event of bar.staff[staff]) {
-        if (event.kind !== 'note') continue;
-        for (const note of event.notes || []) {
-          if (!note.letter || !Number.isInteger(note.acc) || !Number.isInteger(note.oct)) continue;
-          list.push({ midi: note.midi, note });
+      for (const events of voicesOf(bar, staff)) {
+        for (const event of events) {
+          if (event.kind !== 'note') continue;
+          for (const note of event.notes || []) {
+            if (!note.letter || !Number.isInteger(note.acc) || !Number.isInteger(note.oct)) continue;
+            list.push({ midi: note.midi, note });
+          }
         }
       }
       spellingList.set(`${bar.no}:${staff}`, list);

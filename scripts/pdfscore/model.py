@@ -227,6 +227,24 @@ def extract_page_events(page, rulebook, warnings):
             dur = "block"
         if dur:
             rests.append({"atom": i, "x": atom["nx"], "cy": _cy(atom), "dur": dur})
+    # Some renderers draw an unbeamed note's flag as a detached glyph shaped exactly like a rest.
+    # A rest-shaped glyph whose vertical span contains an unbeamed stem's free end at the same x is
+    # that stem's flag, never a rest.
+    for rest in list(rests):
+        if rest["dur"] not in ("eighth", "16th"):
+            continue
+        atom = atoms[rest["atom"]]
+        for stem in stems.values():
+            if not stem["heads"] or stem["beams"] or stem["flags"] or not stem["dir"]:
+                continue
+            if abs(atom["nx"] - stem["x"]) > space * 0.2:
+                continue
+            free = stem["y1"] if stem["dir"] == "down" else stem["y0"]
+            if atom["ny"] - space * 0.4 <= free <= atom["xy"] + space * 0.4:
+                stem["flags"].append(rest["atom"])
+                stem["detached_flag"] = rest["dur"]
+                rests.remove(rest)
+                break
     output = []
     for si, system in enumerate(systems):
         top, bot = system["top"], system["bot"]
@@ -247,7 +265,8 @@ def extract_page_events(page, rulebook, warnings):
                         warnings.append(f"page {page['number'] + 1}: unsupported {beam_count}-beam stem {stem['atom']}")
                         continue
                 elif stem["flags"]:
-                    dur = "16th" if any("flag_sixteenth" in labels[fi] for fi in stem["flags"]) else "eighth"
+                    dur = "16th" if (stem.get("detached_flag") == "16th"
+                                     or any("flag_sixteenth" in labels[fi] for fi in stem["flags"])) else "eighth"
                 elif any(h["kind"] == "half" for h in staff_heads):
                     dur = "half"
                 else:
@@ -425,30 +444,35 @@ def resolve_pitches(page_records, page_data, rulebook, warnings):
                                           "tuplet": event.get("tuplet"), "grace": event.get("grace", False),
                                           "x": event["x"], "dir": event.get("dir"), "nb": event.get("nb", 0),
                                           "stem": event.get("stem"), "notes": notes})
-                for i, atom in enumerate(atoms):
-                    if "tuplet_3" not in labels[i] or not (record["x0"] < atom["nx"] < record["x1"]):
-                        continue
-                    if not (system["top"]["top"] - 5 * space < _cy(atom) < system["bot"]["bot"] + 5 * space):
-                        continue
-                    candidates = [k for k, e in enumerate(output_events) if e["kind"] == "note" and e["dur"] == "16th"]
-                    best = None
-                    for k in range(len(candidates) - 2):
-                        group = candidates[k:k+3]
-                        if group[2] - group[1] != 1 or group[1] - group[0] != 1:
-                            continue
-                        xs = [output_events[n]["x"] for n in group]
-                        cx = _cx(atom)
-                        if xs[0] - 2.4 * space <= cx <= xs[2] + 2.4 * space:
-                            distance = abs((xs[0] + xs[2]) / 2 - cx)
-                            if best is None or distance < best[0]:
-                                best = (distance, group)
-                    if best:
-                        for k in best[1]:
-                            output_events[k]["tuplet"] = [3, 2]
                 bar["staff"][st] = output_events
                 bar["clef"][st] = clef_sequence[0] if clef_sequence else ("treble" if st == "treble" else "bass")
                 if len(clef_sequence) > 1:
                     bar.setdefault("midbar_clefs", {})[st] = clef_sequence
+            # A printed tuplet digit belongs to one group on one staff: pick the single best group
+            # across both staves by horizontal distance, then vertical distance to the staff centre.
+            for i, atom in enumerate(atoms):
+                if "tuplet_3" not in labels[i] or not (record["x0"] < atom["nx"] < record["x1"]):
+                    continue
+                if not (system["top"]["top"] - 5 * space < _cy(atom) < system["bot"]["bot"] + 5 * space):
+                    continue
+                cx = _cx(atom)
+                best = None
+                for st, staff in (("treble", system["top"]), ("bass", system["bot"])):
+                    events = bar["staff"][st]
+                    same = [k for k, e in enumerate(events) if e["kind"] == "note" and e["dur"] == "16th"]
+                    for k in range(len(same) - 2):
+                        group = same[k:k + 3]
+                        if group[2] - group[1] != 1 or group[1] - group[0] != 1:
+                            continue
+                        xs = [events[n]["x"] for n in group]
+                        if xs[0] - 2.4 * space <= cx <= xs[2] + 2.4 * space:
+                            distance = (abs((xs[0] + xs[2]) / 2 - cx)
+                                        + abs((staff["top"] + staff["bot"]) / 2 - _cy(atom)) * 0.25)
+                            if best is None or distance < best[0]:
+                                best = (distance, st, group)
+                if best:
+                    for k in best[2]:
+                        bar["staff"][best[1]][k]["tuplet"] = [3, 2]
             resolved.append(bar)
         for atom in atoms:
             if atom["op"] == "B*" and atom["nc"] == 2 and len(atom["pts"]) >= 4:
@@ -679,7 +703,7 @@ def rebalance_gap_notes(bars, page_data, warnings):
         solutions = []
         for st, other in (("treble", "bass"), ("bass", "treble")):
             idxs = [i for i, e in enumerate(bar["staff"][st]) if e["kind"] == "note" and in_gap(e)]
-            for count in (1, 2):
+            for count in (1, 2, 3, 4):
                 for combo in itertools.combinations(idxs, count):
                     moved = sum(event_ticks(bar["staff"][st][i]) for i in combo)
                     if totals[st] - moved == cap and totals[other] + moved == cap:

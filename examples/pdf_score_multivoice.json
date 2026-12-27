@@ -1,0 +1,577 @@
+{
+  "format": "guitar-pro-pdf-score/1",
+  "meta": {
+    "title": "PDF Score Toolkit Multi-voice Example",
+    "artist": "",
+    "program": 0,
+    "staves": [
+      "treble",
+      "bass"
+    ]
+  },
+  "source": {
+    "path": "",
+    "pages": 0
+  },
+  "bars": [
+    {
+      "no": 1,
+      "page": 0,
+      "sys": 0,
+      "x0": 0,
+      "x1": 400,
+      "time": "4/4",
+      "key": {
+        "accidentals": 0,
+        "mode": "Major"
+      },
+      "clef": {
+        "treble": "treble",
+        "bass": "bass"
+      },
+      "staff": {
+        "treble": [
+          {
+            "kind": "note",
+            "dur": "quarter",
+            "dots": 0,
+            "x": 100,
+            "notes": [
+              {
+                "midi": 72,
+                "name": "C5",
+                "cx": 100,
+                "cy": 80
+              }
+            ]
+          },
+          {
+            "kind": "note",
+            "dur": "quarter",
+            "dots": 0,
+            "x": 200,
+            "notes": [
+              {
+                "midi": 74,
+                "name": "D5",
+                "cx": 200,
+                "cy": 80
+              }
+            ],
+            "staccato": true
+          },
+          {
+            "kind": "note",
+            "dur": "half",
+            "dots": 0,
+            "x": 300,
+            "notes": [
+              {
+                "midi": 76,
+                "name": "E5",
+                "cx": 300,
+                "cy": 80
+              }
+            ]
+          }
+        ],
+        "bass": [
+          {
+            "kind": "note",
+            "dur": "whole",
+            "dots": 0,
+            "x": 100,
+            "notes": [
+              {
+                "midi": 48,
+                "name": "C3",
+                "cx": 100,
+                "cy": 200
+              },
+              {
+                "midi": 52,
+                "name": "E3",
+                "cx": 100,
+                "cy": 190
+              },
+              {
+                "midi": 55,
+                "name": "G3",
+                "cx": 100,
+                "cy": 180
+              }
+            ]
+          }
+        ]
+      },
+      "voices": {
+        "treble": [
+          [
+            {
+              "kind": "note",
+              "dur": "quarter",
+              "dots": 0,
+              "x": 100,
+              "notes": [
+                {
+                  "midi": 72,
+                  "name": "C5",
+                  "cx": 100,
+                  "cy": 80
+                }
+              ]
+            },
+            {
+              "kind": "note",
+              "dur": "quarter",
+              "dots": 0,
+              "x": 200,
+              "notes": [
+                {
+                  "midi": 74,
+                  "name": "D5",
+                  "cx": 200,
+                  "cy": 80
+                }
+              ],
+              "staccato": true
+            },
+            {
+              "kind": "note",
+              "dur": "half",
+              "dots": 0,
+              "x": 300,
+              "notes": [
+                {
+                  "midi": 76,
+                  "name": "E5",
+                  "cx": 300,
+                  "cy": 80
+                }
+              ]
+            }
+          ],
+          [
+            {
+              "kind": "note",
+              "dur": "half",
+              "dots": 0,
+              "x": 100,
+              "notes": [
+                {
+                  "midi": 67,
+                  "name": "G4",
+                  "cx": 100,
+                  "cy": 95
+                }
+              ]
+            },
+            {
+              "kind": "note",
+              "dur": "half",
+              "dots": 0,
+              "x": 200,
+              "notes": [
+                {
+                  "midi": 69,
+                  "name": "A4",
+                  "cx": 200,
+                  "cy": 95
+                }
+              ]
+            }
+          ]
+        ],
+        "bass": [
+          [
+            {
+              "kind": "note",
+              "dur": "whole",
+              "dots": 0,
+              "x": 100,
+              "notes": [
+                {
+                  "midi": 48,
+                  "name": "C3",
+                  "cx": 100,
+                  "cy": 200
+                },
+                {
+                  "midi": 52,
+                  "name": "E3",
+                  "cx": 100,
+                  "cy": 190
+                },
+                {
+                  "midi": 55,
+                  "name": "G3",
+                  "cx": 100,
+                  "cy": 180
+                }
+              ]
+            }
+          ],
+          [
+            {
+              "kind": "note",
+              "dur": "quarter",
+              "dots": 0,
+              "x": 100,
+              "notes": [
+                {
+                  "midi": 48,
+                  "name": "C3",
+                  "cx": 100,
+                  "cy": 200
+                }
+              ]
+            },
+            {
+              "kind": "note",
+              "dur": "quarter",
+              "dots": 0,
+              "x": 200,
+              "notes": [
+                {
+                  "midi": 43,
+                  "name": "G2",
+                  "cx": 200,
+                  "cy": 220
+                }
+              ]
+            },
+            {
+              "kind": "note",
+              "dur": "quarter",
+              "dots": 0,
+              "x": 300,
+              "notes": [
+                {
+                  "midi": 48,
+                  "name": "C3",
+                  "cx": 300,
+                  "cy": 200
+                }
+              ]
+            },
+            {
+              "kind": "note",
+              "dur": "quarter",
+              "dots": 0,
+              "x": 400,
+              "notes": [
+                {
+                  "midi": 43,
+                  "name": "G2",
+                  "cx": 400,
+                  "cy": 220
+                }
+              ]
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "no": 2,
+      "page": 0,
+      "sys": 0,
+      "x0": 400,
+      "x1": 800,
+      "time": "4/4",
+      "key": {
+        "accidentals": 0,
+        "mode": "Major"
+      },
+      "clef": {
+        "treble": "treble",
+        "bass": "bass"
+      },
+      "staff": {
+        "treble": [
+          {
+            "kind": "note",
+            "dur": "half",
+            "dots": 0,
+            "x": 100,
+            "notes": [
+              {
+                "midi": 77,
+                "name": "F5",
+                "cx": 100,
+                "cy": 70
+              }
+            ]
+          },
+          {
+            "kind": "note",
+            "dur": "half",
+            "dots": 0,
+            "x": 200,
+            "notes": [
+              {
+                "midi": 76,
+                "name": "E5",
+                "cx": 200,
+                "cy": 80
+              }
+            ],
+            "accent": "normal"
+          }
+        ],
+        "bass": [
+          {
+            "kind": "note",
+            "dur": "whole",
+            "dots": 0,
+            "x": 100,
+            "notes": [
+              {
+                "midi": 43,
+                "name": "G2",
+                "cx": 100,
+                "cy": 220
+              },
+              {
+                "midi": 47,
+                "name": "B2",
+                "cx": 100,
+                "cy": 210
+              },
+              {
+                "midi": 50,
+                "name": "D3",
+                "cx": 100,
+                "cy": 200
+              }
+            ]
+          }
+        ]
+      },
+      "voices": {
+        "treble": [
+          [
+            {
+              "kind": "note",
+              "dur": "half",
+              "dots": 0,
+              "x": 100,
+              "notes": [
+                {
+                  "midi": 77,
+                  "name": "F5",
+                  "cx": 100,
+                  "cy": 70
+                }
+              ]
+            },
+            {
+              "kind": "note",
+              "dur": "half",
+              "dots": 0,
+              "x": 200,
+              "notes": [
+                {
+                  "midi": 76,
+                  "name": "E5",
+                  "cx": 200,
+                  "cy": 80
+                }
+              ],
+              "accent": "normal"
+            }
+          ],
+          [
+            {
+              "kind": "note",
+              "dur": "half",
+              "dots": 0,
+              "x": 100,
+              "notes": [
+                {
+                  "midi": 69,
+                  "name": "A4",
+                  "cx": 100,
+                  "cy": 95
+                }
+              ]
+            },
+            {
+              "kind": "note",
+              "dur": "half",
+              "dots": 0,
+              "x": 200,
+              "notes": [
+                {
+                  "midi": 67,
+                  "name": "G4",
+                  "cx": 200,
+                  "cy": 95
+                }
+              ]
+            }
+          ]
+        ],
+        "bass": [
+          [
+            {
+              "kind": "note",
+              "dur": "whole",
+              "dots": 0,
+              "x": 100,
+              "notes": [
+                {
+                  "midi": 43,
+                  "name": "G2",
+                  "cx": 100,
+                  "cy": 220
+                },
+                {
+                  "midi": 47,
+                  "name": "B2",
+                  "cx": 100,
+                  "cy": 210
+                },
+                {
+                  "midi": 50,
+                  "name": "D3",
+                  "cx": 100,
+                  "cy": 200
+                }
+              ]
+            }
+          ],
+          [
+            {
+              "kind": "note",
+              "dur": "half",
+              "dots": 0,
+              "x": 100,
+              "notes": [
+                {
+                  "midi": 48,
+                  "name": "C3",
+                  "cx": 100,
+                  "cy": 200
+                }
+              ]
+            },
+            {
+              "kind": "note",
+              "dur": "half",
+              "dots": 0,
+              "x": 200,
+              "notes": [
+                {
+                  "midi": 43,
+                  "name": "G2",
+                  "cx": 200,
+                  "cy": 220
+                }
+              ]
+            }
+          ]
+        ]
+      }
+    }
+  ],
+  "ties": [
+    {
+      "from": {
+        "bar": 1,
+        "staff": "treble",
+        "midi": 69,
+        "x": 200
+      },
+      "to": {
+        "bar": 2,
+        "staff": "treble",
+        "midi": 69,
+        "x": 100
+      }
+    }
+  ],
+  "dynamics": [
+    {
+      "bar": 1,
+      "staff": "treble",
+      "voice": 0,
+      "event": 0,
+      "value": "mf",
+      "x": 100
+    },
+    {
+      "bar": 1,
+      "staff": "treble",
+      "voice": 1,
+      "event": 0,
+      "value": "p",
+      "x": 100
+    }
+  ],
+  "hairpins": [
+    {
+      "staff": "treble",
+      "type": "cresc",
+      "beats": [
+        {
+          "bar": 1,
+          "voice": 1,
+          "event": 0
+        },
+        {
+          "bar": 1,
+          "voice": 1,
+          "event": 1
+        }
+      ]
+    }
+  ],
+  "dims": [],
+  "ottavas": [
+    {
+      "staff": "treble",
+      "direction": "up",
+      "beats": [
+        {
+          "bar": 2,
+          "voice": 0,
+          "event": 1
+        }
+      ],
+      "x0": 190,
+      "x1": 250
+    }
+  ],
+  "arpeggios": [
+    {
+      "bar": 1,
+      "staff": "bass",
+      "voice": 0,
+      "event": 0,
+      "direction": "up"
+    }
+  ],
+  "pedals": [
+    {
+      "bar": 1,
+      "ratio": 0,
+      "type": "down"
+    },
+    {
+      "bar": 2,
+      "ratio": 0.999,
+      "type": "up"
+    }
+  ],
+  "tempo": [
+    {
+      "bar": 1,
+      "bpm": 96
+    }
+  ],
+  "master": {},
+  "unresolved_arcs": [],
+  "proposals": [],
+  "warnings": []
+}

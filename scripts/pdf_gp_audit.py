@@ -1,5 +1,8 @@
 #!/usr/bin/env python
-"""Independently compare a two-staff GP GPIF with a guitar-pro-pdf-score/1 model."""
+"""Independently compare a two-staff GP GPIF with a guitar-pro-pdf-score/1 model.
+
+Each bar/staff may hold `voices: [[events], ...]`; `staff[staffName]` is the single-voice fallback.
+"""
 import argparse
 import json
 import sys
@@ -47,6 +50,13 @@ def model_ticks(event):
     return ticks
 
 
+def staff_voices(bar, staff):
+    v = (bar.get("voices") or {}).get(staff)
+    if isinstance(v, list) and v:
+        return v
+    return [bar["staff"][staff]]
+
+
 def audit(gp_path, model):
     with zipfile.ZipFile(gp_path) as container:
         root = ET.fromstring(container.read("Content/score.gpif"))
@@ -77,27 +87,28 @@ def audit(gp_path, model):
             ticks = ticks * int(rhythm["tuplet"]["den"]) // int(rhythm["tuplet"]["num"])
         return ticks
 
-    dynamic_at = {(m["bar"], m["staff"], m["event"]): m["value"] for m in model.get("dynamics", [])}
+    dynamic_at = {(m["bar"], m["staff"], m.get("voice", 0), m["event"]): m["value"] for m in model.get("dynamics", [])}
     hairpin_at = {}
     for mark in list(model.get("hairpins", [])) + list(model.get("dims", [])):
         for beat in mark["beats"]:
-            hairpin_at[(beat["bar"], mark["staff"], beat["event"])] = "Crescendo" if mark["type"] == "cresc" else "Decrescendo"
+            hairpin_at[(beat["bar"], mark["staff"], beat.get("voice", mark.get("voice", 0)), beat["event"])] = "Crescendo" if mark["type"] == "cresc" else "Decrescendo"
     ottava_at = {}
     for mark in model.get("ottavas", []):
         for beat in mark["beats"]:
-            ottava_at[(beat["bar"], mark["staff"], beat["event"])] = mark.get("direction", "up")
+            ottava_at[(beat["bar"], mark["staff"], beat.get("voice", mark.get("voice", 0)), beat["event"])] = mark.get("direction", "up")
     # GPIF names arpeggios by the roll direction, opposite to the printed arrow: model `direction` is
     # the arrowhead side in the source (`up` = arrowhead at top, low-to-high roll) and GPIF/alphaTab
     # write that as <Arpeggio>Down</Arpeggio>.
-    arpeggio_at = {(m["bar"], m["staff"], m["event"]): {"up": "Down", "down": "Up"}.get(m.get("direction") or "up")
+    arpeggio_at = {(m["bar"], m["staff"], m.get("voice", 0), m["event"]): {"up": "Down", "down": "Up"}.get(m.get("direction") or "up")
                    for m in model.get("arpeggios", [])}
     expected_dynamics = {}
     for staff in ("treble", "bass"):
         current = "mf"
         for bar in model["bars"]:
-            for index, _ in enumerate(bar["staff"][staff]):
-                current = dynamic_at.get((bar["no"], staff, index), current)
-                expected_dynamics[(bar["no"], staff, index)] = current
+            for voice_index, events in enumerate(staff_voices(bar, staff)):
+                for index, _ in enumerate(events):
+                    current = dynamic_at.get((bar["no"], staff, voice_index, index), current)
+                    expected_dynamics[(bar["no"], staff, voice_index, index)] = current
     stats = defaultdict(int)
     actual_ties = []
     if len(masterbars) != len(model["bars"]):
@@ -137,117 +148,121 @@ def audit(gp_path, model):
             expected_clef = "G2" if expected_bar["clef"][staff] == "treble" else "F4"
             if text(bar, "Clef") != expected_clef:
                 errors.append(f"bar {expected_bar['no']} {staff}: clef {text(bar, 'Clef')} != {expected_clef}")
-            voice_ids = text(bar, "Voices", "").split()
-            expected_events = expected_bar["staff"][staff]
-            if not voice_ids or voice_ids[0] == "-1":
-                # alphaTab/GP write a staff bar that holds only rests as an empty voice (full-bar rest)
-                if expected_events and all(e["kind"] == "rest" for e in expected_events):
-                    num, den = [int(v) for v in expected_bar["time"].split("/")]
-                    if sum(model_ticks(e) for e in expected_events) == 3840 * num // den:
-                        stats["beats"] += len(expected_events)
-                        continue
-                errors.append(f"bar {expected_bar['no']} {staff}: empty voice")
-                continue
-            actual_beats = [beats[bid] for bid in text(voices[voice_ids[0]], "Beats", "").split()]
-            expected_events = expected_bar["staff"][staff]
-            if len(actual_beats) != len(expected_events):
-                errors.append(f"bar {expected_bar['no']} {staff}: beat count {len(actual_beats)} != {len(expected_events)}")
-                continue
-            total = 0
-            for event_index, (beat, event) in enumerate(zip(actual_beats, expected_events)):
-                stats["beats"] += 1
-                total += beat_ticks(beat)
-                rhythm = rhythms[beat.find("Rhythm").get("ref")]
-                if not event.get("grace"):
-                    # grace beats are written with a fixed grace note value (16th / 8th), not the model's duration
-                    if rhythm["note"] != DUR_NAME[event["dur"]]:
-                        errors.append(f"bar {expected_bar['no']} {staff} beat {event_index}: duration {rhythm['note']} != {event['dur']}")
-                    if rhythm["dots"] != event.get("dots", 0):
-                        errors.append(f"bar {expected_bar['no']} {staff} beat {event_index}: dots mismatch")
-                    tuplet = rhythm["tuplet"]
-                    if event.get("tuplet"):
-                        if not tuplet or [int(tuplet["num"]), int(tuplet["den"])] != event["tuplet"]:
-                            errors.append(f"bar {expected_bar['no']} {staff} beat {event_index}: tuplet mismatch")
-                    elif tuplet:
-                        errors.append(f"bar {expected_bar['no']} {staff} beat {event_index}: unexpected tuplet")
-                if (beat.find("GraceNotes") is not None) != bool(event.get("grace")):
-                    errors.append(f"bar {expected_bar['no']} {staff} beat {event_index}: grace mismatch")
-                note_ids = [nid for nid in text(beat, "Notes", "").split() if nid]
-                direction = ottava_at.get((expected_bar["no"], staff, event_index))
-                shift = 12 if direction == "up" else -12 if direction == "down" else 0
-                actual_ottava = text(beat, "Ottavia")
-                expected_ottava = "8va" if direction == "up" else "8vb" if direction == "down" else None
-                if actual_ottava != expected_ottava:
-                    errors.append(f"bar {expected_bar['no']} {staff} beat {event_index}: ottava {actual_ottava} != {expected_ottava}")
-                if text(beat, "Hairpin") != hairpin_at.get((expected_bar["no"], staff, event_index)):
-                    errors.append(f"bar {expected_bar['no']} {staff} beat {event_index}: hairpin mismatch")
-                actual_arpeggio = text(beat, "Arpeggio")
-                expected_arpeggio_text = arpeggio_at.get((expected_bar["no"], staff, event_index))
-                if actual_arpeggio != expected_arpeggio_text:
-                    errors.append(f"bar {expected_bar['no']} {staff} beat {event_index}: arpeggio {actual_arpeggio} != {expected_arpeggio_text}")
-                actual_dynamic = DYN_NAME.get(text(beat, "Dynamic"))
-                if actual_dynamic != expected_dynamics[(expected_bar["no"], staff, event_index)]:
-                    errors.append(f"bar {expected_bar['no']} {staff} beat {event_index}: dynamic {actual_dynamic} != {expected_dynamics[(expected_bar['no'], staff, event_index)]}")
-                if event["kind"] == "rest":
-                    if note_ids:
-                        errors.append(f"bar {expected_bar['no']} {staff} beat {event_index}: expected rest")
+            slots = text(bar, "Voices", "").split()
+            while len(slots) < 4:
+                slots.append("-1")
+            expected_voices = staff_voices(expected_bar, staff)
+            for voice_index, expected_events in enumerate(expected_voices):
+                vlabel = f"bar {expected_bar['no']} {staff} v{voice_index}"
+                vid = slots[voice_index] if voice_index < len(slots) else "-1"
+                if vid == "-1":
+                    if expected_events and all(e["kind"] == "rest" for e in expected_events):
+                        num, den = [int(v) for v in expected_bar["time"].split("/")]
+                        if sum(model_ticks(e) for e in expected_events) == 3840 * num // den:
+                            stats["beats"] += len(expected_events)
+                            continue
+                    errors.append(f"{vlabel}: empty voice")
                     continue
-                if len(note_ids) != len(event["notes"]):
-                    errors.append(f"bar {expected_bar['no']} {staff} beat {event_index}: note count mismatch")
+                actual_beats = [beats[bid] for bid in text(voices[vid], "Beats", "").split()]
+
+                if len(actual_beats) != len(expected_events):
+                    errors.append(f"{vlabel}: beat count {len(actual_beats)} != {len(expected_events)}")
                     continue
-                actual_midis = []
-                actual_masks = []
-                for note_id in note_ids:
-                    note = notes[note_id]
-                    accent = note.find("Accent")
-                    actual_masks.append(int(accent.text) if accent is not None and (accent.text or "").strip() else 0)
-                    props = properties(note)
-                    try:
-                        midi = int(props["Midi"][1])
-                        string = int(props["String"][1])
-                        fret = int(props["Fret"][1])
-                    except (KeyError, TypeError, ValueError) as exc:
-                        errors.append(f"bar {expected_bar['no']} {staff} beat {event_index}: missing Midi/String/Fret ({exc})")
+                total = 0
+                for event_index, (beat, event) in enumerate(zip(actual_beats, expected_events)):
+                    stats["beats"] += 1
+                    total += beat_ticks(beat)
+                    rhythm = rhythms[beat.find("Rhythm").get("ref")]
+                    if not event.get("grace"):
+                        # grace beats are written with a fixed grace note value (16th / 8th), not the model's duration
+                        if rhythm["note"] != DUR_NAME[event["dur"]]:
+                            errors.append(f"{vlabel} beat {event_index}: duration {rhythm['note']} != {event['dur']}")
+                        if rhythm["dots"] != event.get("dots", 0):
+                            errors.append(f"{vlabel} beat {event_index}: dots mismatch")
+                        tuplet = rhythm["tuplet"]
+                        if event.get("tuplet"):
+                            if not tuplet or [int(tuplet["num"]), int(tuplet["den"])] != event["tuplet"]:
+                                errors.append(f"{vlabel} beat {event_index}: tuplet mismatch")
+                        elif tuplet:
+                            errors.append(f"{vlabel} beat {event_index}: unexpected tuplet")
+                    if (beat.find("GraceNotes") is not None) != bool(event.get("grace")):
+                        errors.append(f"{vlabel} beat {event_index}: grace mismatch")
+                    note_ids = [nid for nid in text(beat, "Notes", "").split() if nid]
+                    direction = ottava_at.get((expected_bar["no"], staff, voice_index, event_index))
+                    shift = 12 if direction == "up" else -12 if direction == "down" else 0
+                    actual_ottava = text(beat, "Ottavia")
+                    expected_ottava = "8va" if direction == "up" else "8vb" if direction == "down" else None
+                    if actual_ottava != expected_ottava:
+                        errors.append(f"{vlabel} beat {event_index}: ottava {actual_ottava} != {expected_ottava}")
+                    if text(beat, "Hairpin") != hairpin_at.get((expected_bar["no"], staff, voice_index, event_index)):
+                        errors.append(f"{vlabel} beat {event_index}: hairpin mismatch")
+                    actual_arpeggio = text(beat, "Arpeggio")
+                    expected_arpeggio_text = arpeggio_at.get((expected_bar["no"], staff, voice_index, event_index))
+                    if actual_arpeggio != expected_arpeggio_text:
+                        errors.append(f"{vlabel} beat {event_index}: arpeggio {actual_arpeggio} != {expected_arpeggio_text}")
+                    actual_dynamic = DYN_NAME.get(text(beat, "Dynamic"))
+                    if actual_dynamic != expected_dynamics[(expected_bar["no"], staff, voice_index, event_index)]:
+                        errors.append(f"{vlabel} beat {event_index}: dynamic {actual_dynamic} != {expected_dynamics[(expected_bar['no'], staff, voice_index, event_index)]}")
+                    if event["kind"] == "rest":
+                        if note_ids:
+                            errors.append(f"{vlabel} beat {event_index}: expected rest")
                         continue
-                    actual_midis.append(midi)
-                    stats["notes"] += 1
-                    tuning = [40, 45, 50, 55, 59, 64] if staff == "treble" else [23, 28, 33, 38, 43]
-                    if not 0 <= string < len(tuning) or tuning[string] + fret != midi:
-                        errors.append(f"bar {expected_bar['no']} {staff} beat {event_index}: String/Fret {string}/{fret} incompatible with Midi {midi}")
-                    else:
-                        stats["positions_ok"] += 1
-                    concert = note.find('./Properties/Property[@name="ConcertPitch"]/Pitch')
-                    transposed = note.find('./Properties/Property[@name="TransposedPitch"]/Pitch')
-                    if concert is not None and pitch_midi(concert) != midi:
-                        errors.append(f"bar {expected_bar['no']} {staff} beat {event_index}: ConcertPitch != Midi")
-                    if transposed is not None and pitch_midi(transposed) != midi - shift:
-                        errors.append(f"bar {expected_bar['no']} {staff} beat {event_index}: TransposedPitch != written pitch")
-                    if transposed is not None:
-                        step = transposed.findtext("Step")
-                        acc_text = (transposed.findtext("Accidental") or "").strip()
-                        alter = {"": 0, "#": 1, "##": 2, "x": 2, "b": -1, "bb": -2}.get(acc_text)
-                        source = next((n for n in event["notes"] if n.get("letter") and n["midi"] + shift == midi), None)
-                        if source is not None:
-                            stats["spelled"] += 1
-                            if step != source["letter"] or alter != source["acc"]:
-                                errors.append(f"bar {expected_bar['no']} {staff} beat {event_index}: written spelling {step}{acc_text} != source {source['letter']}{source['acc']}")
-                    tie = note.find("Tie")
-                    if tie is not None:
-                        if tie.get("origin") == "true":
-                            actual_ties.append(("from", expected_bar["no"], staff, midi - shift))
-                        if tie.get("destination") == "true":
-                            actual_ties.append(("to", expected_bar["no"], staff, midi - shift))
-                expected_midis = sorted(note["midi"] + shift for note in event["notes"])
-                if sorted(actual_midis) != expected_midis:
-                    errors.append(f"bar {expected_bar['no']} {staff} beat {event_index}: Midi {sorted(actual_midis)} != {expected_midis}")
-                accent_bits = {None: 0, "normal": 8, "heavy": 4, "tenuto": 16}
-                expected_masks = sorted((1 if note.get("staccato") else 0) | accent_bits.get(note.get("accent"), 0)
-                                        for note in event["notes"])
-                if sorted(actual_masks) != expected_masks:
-                    errors.append(f"bar {expected_bar['no']} {staff} beat {event_index}: Accent bits {sorted(actual_masks)} != {expected_masks}")
-            expected_total = sum(model_ticks(event) for event in expected_events)
-            if total != expected_total:
-                errors.append(f"bar {expected_bar['no']} {staff}: GPIF ticks {total} != model {expected_total}")
+                    if len(note_ids) != len(event["notes"]):
+                        errors.append(f"{vlabel} beat {event_index}: note count mismatch")
+                        continue
+                    actual_midis = []
+                    actual_masks = []
+                    for note_id in note_ids:
+                        note = notes[note_id]
+                        accent = note.find("Accent")
+                        actual_masks.append(int(accent.text) if accent is not None and (accent.text or "").strip() else 0)
+                        props = properties(note)
+                        try:
+                            midi = int(props["Midi"][1])
+                            string = int(props["String"][1])
+                            fret = int(props["Fret"][1])
+                        except (KeyError, TypeError, ValueError) as exc:
+                            errors.append(f"{vlabel} beat {event_index}: missing Midi/String/Fret ({exc})")
+                            continue
+                        actual_midis.append(midi)
+                        stats["notes"] += 1
+                        tuning = [40, 45, 50, 55, 59, 64] if staff == "treble" else [23, 28, 33, 38, 43]
+                        if not 0 <= string < len(tuning) or tuning[string] + fret != midi:
+                            errors.append(f"{vlabel} beat {event_index}: String/Fret {string}/{fret} incompatible with Midi {midi}")
+                        else:
+                            stats["positions_ok"] += 1
+                        concert = note.find('./Properties/Property[@name="ConcertPitch"]/Pitch')
+                        transposed = note.find('./Properties/Property[@name="TransposedPitch"]/Pitch')
+                        if concert is not None and pitch_midi(concert) != midi:
+                            errors.append(f"{vlabel} beat {event_index}: ConcertPitch != Midi")
+                        if transposed is not None and pitch_midi(transposed) != midi - shift:
+                            errors.append(f"{vlabel} beat {event_index}: TransposedPitch != written pitch")
+                        if transposed is not None:
+                            step = transposed.findtext("Step")
+                            acc_text = (transposed.findtext("Accidental") or "").strip()
+                            alter = {"": 0, "#": 1, "##": 2, "x": 2, "b": -1, "bb": -2}.get(acc_text)
+                            source = next((n for n in event["notes"] if n.get("letter") and n["midi"] + shift == midi), None)
+                            if source is not None:
+                                stats["spelled"] += 1
+                                if step != source["letter"] or alter != source["acc"]:
+                                    errors.append(f"{vlabel} beat {event_index}: written spelling {step}{acc_text} != source {source['letter']}{source['acc']}")
+                        tie = note.find("Tie")
+                        if tie is not None:
+                            if tie.get("origin") == "true":
+                                actual_ties.append(("from", expected_bar["no"], staff, midi - shift))
+                            if tie.get("destination") == "true":
+                                actual_ties.append(("to", expected_bar["no"], staff, midi - shift))
+                    expected_midis = sorted(note["midi"] + shift for note in event["notes"])
+                    if sorted(actual_midis) != expected_midis:
+                        errors.append(f"{vlabel} beat {event_index}: Midi {sorted(actual_midis)} != {expected_midis}")
+                    accent_bits = {None: 0, "normal": 8, "heavy": 4, "tenuto": 16}
+                    expected_masks = sorted((1 if note.get("staccato") else 0) | accent_bits.get(note.get("accent"), 0)
+                                            for note in event["notes"])
+                    if sorted(actual_masks) != expected_masks:
+                        errors.append(f"{vlabel} beat {event_index}: Accent bits {sorted(actual_masks)} != {expected_masks}")
+                expected_total = sum(model_ticks(event) for event in expected_events)
+                if total != expected_total:
+                    errors.append(f"{vlabel}: GPIF ticks {total} != model {expected_total}")
     expected_ties = []
     for tie in model.get("ties", []):
         expected_ties.append(("from", tie["from"]["bar"], tie["from"]["staff"], tie["from"]["midi"]))

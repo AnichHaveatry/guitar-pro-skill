@@ -43,6 +43,63 @@ def _event_index(bar, staff, x, space):
     return max(0, len(events) - 1) if events else None
 
 
+def _paired_m(atoms, labels, atom, space):
+    # The m of mp/mf is printed left of the p/f; align either on the top edge (same baseline renderer)
+    # or on the vertical centre (italic f rises above the m, so its top is lower than the m's top).
+    return any("dynamic_m" in labels[j] and 0 < atom["nx"] - other["nx"] < space * 1.6
+               and (abs(other["ny"] - atom["ny"]) < space * 0.48
+                    or abs(_cy(other) - _cy(atom)) < space * 0.5)
+               for j, other in enumerate(atoms))
+
+
+def _dash_period(atom):
+    dash = atom.get("dash", "")
+    if not dash.startswith("[") or dash.startswith("[]"):
+        return None
+    try:
+        return float(dash[1:].split()[0])
+    except ValueError:
+        return None
+
+
+def _attach_articulations(model, page, atoms, labels, systems, space, warnings):
+    # Filled-path accents and staccato dots are placed above or below a chord, centred on it.
+    for i, atom in enumerate(atoms):
+        is_accent, is_staccato = "accent" in labels[i], "staccato_dot" in labels[i]
+        if not (is_accent or is_staccato):
+            continue
+        system = _system_for_y(page, _cy(atom), space, above=6, below=6)
+        if system is None:
+            continue
+        cx = _cx(atom)
+        bar = _nearest_bar(model, page["number"], system, cx, space)
+        if not bar:
+            continue
+        hit = None
+        for staff in ("treble", "bass"):
+            for ei, event in enumerate(bar["staff"][staff]):
+                if event["kind"] != "note" or not event.get("notes"):
+                    continue
+                xs = [n["cx"] for n in event["notes"]]
+                if abs(sum(xs) / len(xs) - cx) > space * 0.7:
+                    continue
+                top = min(n["cy"] for n in event["notes"])
+                bottom = max(n["cy"] for n in event["notes"])
+                gap = max(top - _cy(atom), _cy(atom) - bottom)
+                if space * 0.45 <= gap <= space * (2.4 if is_accent else 1.6):
+                    if hit is None or gap < hit[0]:
+                        hit = (gap, event)
+        if hit is None:
+            kind = "accent" if is_accent else "staccato dot"
+            warnings.append(f"bar {bar['no']}: {kind} atom at x={cx:.0f}, y={_cy(atom):.0f} has no note to attach to")
+            continue
+        for note in hit[1]["notes"]:
+            if is_accent:
+                note["accent"] = "normal"
+            if is_staccato:
+                note["staccato"] = True
+
+
 def _coverage(model, page, system, staff, x0, x1, space):
     covered = []
     for bar in model["bars"]:
@@ -174,15 +231,9 @@ def extract_marks(model, page_data, rulebook):
             elif "dynamic_ff" in labs:
                 value = "ff"
             elif "dynamic_p" in labs:
-                has_m = any("dynamic_m" in labels[j] and 0 < atom["nx"] - other["nx"] < space * 1.6
-                            and abs(other["ny"] - atom["ny"]) < space * 0.48
-                            for j, other in enumerate(atoms))
-                value = "mp" if has_m else "p"
+                value = "mp" if _paired_m(atoms, labels, atom, space) else "p"
             elif "dynamic_f" in labs:
-                has_m = any("dynamic_m" in labels[j] and 0 < atom["nx"] - other["nx"] < space * 1.6
-                            and abs(other["ny"] - atom["ny"]) < space * 0.48
-                            for j, other in enumerate(atoms))
-                value = "mf" if has_m else "f"
+                value = "mf" if _paired_m(atoms, labels, atom, space) else "f"
             if not value:
                 continue
             system = _system_for_y(page, _cy(atom), space, above=3, below=6)
@@ -351,7 +402,8 @@ def extract_marks(model, page_data, rulebook):
                 pedals.append({"bar": end_bar["no"], "ratio": round(max(0, min(0.999, r1)), 4), "type": "up"})
                 pedal_carry = None
         dashed = [a for a in atoms if a["op"] in ("S", "s") and a["nc"] == 0 and a["nl"] == 1
-                  and abs(_h(a)) < 1 and 6 * space <= _w(a) <= 100 * space and a.get("dash", "").startswith("[15")]
+                  and abs(_h(a)) < 1 and 6 * space <= _w(a) <= 100 * space
+                  and (_dash_period(a) or 0) >= 10]
         for line in dashed:
             system = _system_for_y(page, line["ny"], space, above=3, below=6)
             if system is None:
@@ -361,6 +413,7 @@ def extract_marks(model, page_data, rulebook):
             if covered:
                 dims.append({"staff": staff, "type": "decresc", "beats": covered,
                              "x0": line["nx"], "x1": line["xx"], "text": "dim."})
+        _attach_articulations(model, page, atoms, labels, systems, space, warnings)
         for i, atom in enumerate(atoms):
             if "tempo_note" not in labels[i]:
                 continue

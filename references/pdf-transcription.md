@@ -101,20 +101,42 @@ Limits — read the extractor `warnings` first; each is a review item, not a suc
 - Durations come from beams and flags: single-hook flag (`flag`) = eighth, double-hook flag
   (`flag_sixteenth`) = sixteenth. A chord's stem direction is the side away from the chord centre of
   gravity, decided after all heads are attached (an offset second's lower head must not flip it).
+  Some renderers draw an unbeamed note's flag as a detached glyph with the same shape as a rest: a
+  rest-shaped glyph whose vertical span contains the free end of an unbeamed stem at the same x is
+  taken as that stem's flag (eighth/16th by the matched rest label), not as a rest.
 - A dot beside a note on a line is shifted up to half a space into the adjacent space; dots are
   matched within 0.62 staff space of a chord head.
 - A shorter first bar that both staves fill exactly becomes a pickup bar with its fraction meter
-  (480 ticks → `1/8`) and a warning.
+  (480 ticks → `1/8`) and a warning. The pickup is model bar 1; many scores print the first full
+  bar as 1, so check printed measure numbers after a pickup.
 - Gap notes: ledger notes that sit in the gap between the staves (closer to the other staff) are
   filed under the wrong staff by the y-midpoint test. When one staff is short and the other overfull
-  and exactly one move of one or two gap-note events closes both meters, the move is made
+  and exactly one move of one to four gap-note events closes both meters, the move is made
   (`staff_reassigned_from`, warning) and the pitch is re-derived in the destination clef. Check
-  those bars on the overlay; an ambiguous case is left unchanged and fails the tick audit.
+  those bars on the overlay; an ambiguous case is left unchanged and fails the tick audit. A moved
+  note whose printed accidental is re-derived from the key signature alone needs a pitch check.
+- Tuplet digits: a printed `3` is attached to the single best group of three consecutive 16th notes
+  on one staff (nearest horizontally, then to the staff centre). Other tuplet ratios are not inferred.
 - Ties: arc ends match the head band first, then a same-pitch pair within reach (large arcs, arcs
   starting after augmentation dots). Arcs ending at a system edge continue at the next system's
   bar, and arcs starting at one come from the previous bar's bar; both halves dedupe to one tie.
   Remaining same-pitch arcs go to `slurs`, the rest to `unresolved_arcs` with a reason. A tie into
-  a chord member is one entry per pitch.
+  a chord member is one entry per pitch; a tied chord draws one arc per pitch (above the top and
+  below the bottom notehead) and the resolver can drop one of them silently — compare the `B*` arc
+  atoms against `ties` (same-pitch head pair on both ends) and add missed ties to the model.
+- Dynamics `mp`/`mf`: the `m` glyph left of `p`/`f` is paired by top edge or vertical centre, so an
+  italic `f` that rises above the `m` still yields `mf` rather than `f`.
+- Accents (`accent` label, filled `>` wedge) and staccato dots (`staccato_dot` label, a small dot
+  that is not the augmentation `dot` signature) are attached to the chord they are centred on
+  (within 0.7 space horizontally, above the top or below the bottom notehead) and set on every
+  note of that event.
+- `cresc.` / `dim.` word lines: any dashed line with hairline period 10–20 spaces and no arrowheads
+  becomes a `dims` entry over the beats under it. Vector atoms cannot read the word, so the entry is
+  always `type: decresc`, `text: dim.`; when the printed word is `cresc.`, flip `type` to `cresc`.
+- Key-signature window: the reader collects sharp/flat glyphs within 10 spaces right of the staff
+  start. On a system whose first note carries an accidental printed just after the key signature,
+  that accidental can be counted as one more key glyph (wrong key, swallowed accidental). Check the
+  first accidental of each system; a job wrapper can narrow the window for that engraving.
 - Dashed ottava lines down to about 2.5 spaces are detected. A bare arpeggio squiggle with no
   arrowhead is rolled low-to-high (`direction: up`) with a warning — confirm descending rolls.
 - Pedals: a horizontal line below the staff with no `Ped.` text and no pedal already open is not a
@@ -145,6 +167,13 @@ Resolve in this order:
    detected and stay review work; the SMuFL path fills `master` but is not proof. Renderer-specific
    glyphs and marks without reliable detectors stay warnings. Record them; do not silently invent
    semantics.
+6. **Two voices on one staff.** The automatic paths emit one voice per staff; an independent second
+   voice (a sustained bass under moving notes, melody + accompaniment) shows up as overfull bars
+   (SMuFL trims them with warnings; fontless fails the tick audit). Build a `voices[staff]` model
+   from review (`references/pdf-model-schema.md`). `gp_from_pdf_model.mjs` and `pdf_gp_audit.py`
+   build and audit multi-voice models, including voice-indexed marks and ties; every voice must
+   fill its bar exactly, and a voice missing from a bar is padded with a whole-bar rest
+   (`examples/pdf_score_multivoice.json`).
 
 ### Faithful-reading rules
 
@@ -172,7 +201,10 @@ Resolve in this order:
   A line that runs flush to the system edge with no release hook holds the pedal into the next
   line; the parenthesized `(Ped.)` there is a reminder of the held pedal, not a new press — one
   pedal from the first press to the later release hook (markers sit in the bars where the press
-  and the release happen).
+  and the release happen). When a second `Ped.` is printed over an unbroken line and both drawn
+  lines end at the same hook, it is a re-press: write the first press, then release at
+  `ratio − 0.001` and press again at the beat ratio (a release and press at the same ratio collapse
+  in alphaTab and one marker is lost), then the final release.
 - **Arpeggio direction** is the side of the arrowhead relative to the arpeggio's wavy body
   (`arpeggio` + `arpeggio_body` rules). GPIF names the low-to-high roll `Down`, so the builder
   inverts the printed direction; do not "fix" that back. Printed scores carry no roll speed, so
@@ -216,7 +248,11 @@ of staff space, never fixed pixels. Each rule has an id, label, inclusive geomet
 short evidence. Multiple rules may share a label for renderer variants; ambiguous classifications
 must remain reviewable. Rules named `*.pdfkit` / `*.generic` cover two earlier renderers; the
 `outline.*` rules cover a path-outline renderer (heads drawn as 4-curve paths with separate
-counters, treble clef `nc 26` / `nl 0`, double-hook flag labelled `flag_sixteenth`). When a new
+counters, treble clef `nc 26` / `nl 0`, double-hook flag labelled `flag_sixteenth`). The blob /
+zigzag / italic rules (`rest.eighth.blob`, `rest.quarter.zigzag`, `accidental.natural.hollow`,
+`dynamic.f.italic`, `accent.wedge`, `staccato.dot`) cover a filled-path renderer whose detached flags
+share the rest shape, whose accented chords carry one `>` wedge and a separate small staccato dot,
+and whose `mf` aligns the `m` and italic `f` on their vertical centre. When a new
 renderer appears, read its `proposals.json` and run the steps below rather than renaming labels the
 model code already understands.
 

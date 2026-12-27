@@ -132,7 +132,9 @@ bass tunings on their staff `Tuning` properties. See `references/gpif-quirks.md`
 layout and why the `Tuning` property must never be removed.
 
 1. For a `guitar-pro-pdf-score/1` model, run `gp_from_pdf_model.mjs`, then `gp_verify` and
-   `pdf_gp_audit`. To build manually instead, use the alphaTab object model (one track, two staves:
+   `pdf_gp_audit`. A model may put several voices on one staff (`bar.voices[staff]`); builder and
+   audit handle them (schema in `references/pdf-model-schema.md`), while the automatic PDF
+   extractors emit one voice per staff. To build manually instead, use the alphaTab object model (one track, two staves:
    treble `Clef.G2`, bass `Clef.F4`, `showStandardNotation = true`, `showTablature = false`; notes as
    `note.octave = floor(midi/12)`, `note.tone = midi%12`), call `score.finish(settings)`, export
    with `Gp7Exporter`, then run `postProcessPianoGpif(gpifXml)` **and** `applyGpRsePatch(gpifXml)`

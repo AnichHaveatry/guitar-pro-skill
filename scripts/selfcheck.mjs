@@ -54,6 +54,15 @@ step('PDF model → GP → independent audit', () => {
   return `${verify}; ${audit}`;
 });
 
+step('PDF multi-voice model → GP → independent audit', () => {
+  const model = path.join(root, 'examples', 'pdf_score_multivoice.json');
+  const out = path.join(tmp, 'pdf-multivoice.gp');
+  node('scripts/gp_from_pdf_model.mjs', [model, '-o', out]);
+  const verify = node('scripts/gp_verify.mjs', [out]).trim().split('\n')[0];
+  const audit = python('scripts/pdf_gp_audit.py', [out, model]).trim().split('\n')[0];
+  return `${verify}; ${audit}`;
+});
+
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(failed ? `SMOKE FAILED (${failed})` : 'SMOKE PASS');
 process.exit(failed ? 1 : 0);
