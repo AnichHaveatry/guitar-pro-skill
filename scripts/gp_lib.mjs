@@ -65,8 +65,7 @@ function beatTicks(beat) {
   if (!base) throw new Error(`Unknown duration "${beat.duration}"`);
   let ticks = base;
   const dots = Number(beat.dots ?? 0);
-  if (dots >= 1) ticks *= 1.5;
-  if (dots >= 2) ticks *= 1.75;
+  if (dots >= 1) ticks *= dots >= 2 ? 1.75 : 1.5;
   if (beat.tuplet) ticks = (ticks * Number(beat.tuplet[1])) / Number(beat.tuplet[0]);
   return Math.round(ticks);
 }
