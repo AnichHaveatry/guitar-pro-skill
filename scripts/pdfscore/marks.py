@@ -225,7 +225,7 @@ def extract_marks(model, page_data, rulebook):
                                  "beats": covered, "x0": x0, "x1": x1})
         eights = [(i, a) for i, a in enumerate(atoms) if "ottava_8" in labels[i]]
         lines = [a for a in atoms if a["op"] in ("S", "s") and a["nc"] == 0 and a["nl"] == 1
-                 and abs(_h(a)) < 1 and 4 * space <= _w(a) <= 100 * space
+                 and abs(_h(a)) < 1 and 2.5 * space <= _w(a) <= 100 * space
                  and a.get("dash", "[] 0") not in ("", "[] 0")]
         seen_ottava_lines = set()
         for line in lines:
@@ -276,6 +276,34 @@ def extract_marks(model, page_data, rulebook):
                                   "direction": direction, "x": atom["nx"]})
                 if direction is None:
                     warnings.append(f"bar {bar['no']} {staff}: arpeggio arrowhead has no body segment; direction unresolved")
+        # Rolled chords drawn as a bare squiggle have no arrowhead; stack the wavy segments vertically.
+        bodies = sorted(((j, a) for j, a in enumerate(atoms) if "arpeggio_body" in labels[j]),
+                        key=lambda item: (round(item[1]["nx"]), item[1]["ny"]))
+        stacks = []
+        for j, a in bodies:
+            if (stacks and abs(stacks[-1][-1][1]["nx"] - a["nx"]) <= 4
+                    and 0 < a["ny"] - stacks[-1][-1][1]["ny"] < space * 1.2):
+                stacks[-1].append((j, a))
+            else:
+                stacks.append([(j, a)])
+        arrowheads = [a for j, a in enumerate(atoms) if "arpeggio" in labels[j]]
+        for stack in stacks:
+            x = min(a["nx"] for _, a in stack)
+            cy = (min(a["ny"] for _, a in stack) + max(a["xy"] for _, a in stack)) / 2
+            if any(abs(arrow["nx"] - x) <= space * 1.2 and abs(_cy(arrow) - cy) <= space * 4.5 for arrow in arrowheads):
+                continue
+            system = _system_for_y(page, cy, space, above=8, below=3)
+            if system is None:
+                continue
+            bar = _nearest_bar(model, page["number"], system, x, space)
+            if not bar:
+                continue
+            staff = _staff_for_y(systems[system], cy)
+            event = _next_event_index(bar, staff, x, space)
+            if event is None:
+                continue
+            arpeggios.append({"bar": bar["no"], "staff": staff, "event": event, "direction": "up", "x": x})
+            warnings.append(f"bar {bar['no']} {staff}: arpeggio squiggle has no arrowhead; low-to-high roll assumed")
         pedal_lines = []
         for atom in atoms:
             if not (atom["op"] in ("S", "s") and atom["nc"] == 0 and atom["nl"] == 1
@@ -299,10 +327,11 @@ def extract_marks(model, page_data, rulebook):
             if text_candidates:
                 pedal_text = max(text_candidates, key=lambda atom: atom["nx"])
                 down_x = pedal_text["nx"]
-            else:
+            elif pedal_carry is not None:
                 down_x = line["nx"]
-                if pedal_carry is None:
-                    warnings.append(f"page {page['number'] + 1} system {si + 1}: pedal line has no Ped. text; using line start")
+            else:
+                warnings.append(f"page {page['number'] + 1} system {si + 1}: horizontal line below the staff has no Ped. text; not treated as pedal")
+                continue
             start_bar = _nearest_bar(model, page["number"], si, down_x, space, slack=0.2)
             end_bar = _nearest_bar(model, page["number"], si, line["xx"], space, slack=0.2)
             if not start_bar or not end_bar:

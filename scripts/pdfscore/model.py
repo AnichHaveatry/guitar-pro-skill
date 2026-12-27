@@ -1,6 +1,7 @@
 """Assemble calibrated vector atoms into the guitar-pro-pdf-score/1 model."""
 from __future__ import annotations
 
+import itertools
 import math
 from collections import Counter
 
@@ -181,12 +182,17 @@ def extract_page_events(page, rulebook, warnings):
                 if stem["y1"] > head["cy"] and (best is None or candidate[0] < best[0]):
                     best = candidate
         if best:
-            _, si, direction = best
+            _, si, _ = best
             head["stem"] = si
             stems[si]["heads"].append(hi)
-            stems[si]["dir"] = direction
         elif head["kind"] != "whole":
             warnings.append(f"page {page['number'] + 1}: head atom {hi} has no stem")
+    # A chord stem points away from the chord's centre of gravity, not away from whichever head
+    # was attached last: decide the direction once all heads of the stem are known.
+    for si, stem in stems.items():
+        if stem["heads"]:
+            cy = sum(heads[h]["cy"] for h in stem["heads"]) / len(stem["heads"])
+            stem["dir"] = "down" if (stem["y1"] - cy) > (cy - stem["y0"]) else "up"
     for bi, atom in enumerate(atoms):
         if "beam" in labels[bi]:
             for si, stem in stems.items():
@@ -202,7 +208,7 @@ def extract_page_events(page, rulebook, warnings):
                     ok = stem["y1"] - space * 1.52 <= y1 <= stem["y1"] + space * 0.32 and y0 <= stem["y1"] + space * 0.32
                 if ok:
                     stem["beams"].append(bi)
-        if "flag" in labels[bi]:
+        if labels[bi].intersection({"flag", "flag_sixteenth"}):
             for si, stem in stems.items():
                 if abs(atom["nx"] - stem["x"]) < space * 0.4 and atom["ny"] <= stem["y1"] + space and atom["xy"] >= stem["y0"] - space:
                     stem["flags"].append(bi)
@@ -241,7 +247,7 @@ def extract_page_events(page, rulebook, warnings):
                         warnings.append(f"page {page['number'] + 1}: unsupported {beam_count}-beam stem {stem['atom']}")
                         continue
                 elif stem["flags"]:
-                    dur = "eighth"
+                    dur = "16th" if any("flag_sixteenth" in labels[fi] for fi in stem["flags"]) else "eighth"
                 elif any(h["kind"] == "half" for h in staff_heads):
                     dur = "half"
                 else:
@@ -290,8 +296,9 @@ def extract_page_events(page, rulebook, warnings):
                     event["dots"] = 0
                     for head in event.get("heads", []):
                         atom = atoms[head["atom"]]
+                        # A dot beside a note on a line is shifted into the adjacent space, up to ~0.5 space off the head centre.
                         candidates = sorted([d for d in dots if atom["xx"] + 1 <= d["nx"] <= atom["xx"] + space * 1.2
-                                             and abs(_cy(d) - head["cy"]) <= space * 0.2], key=lambda d: d["nx"])
+                                             and abs(_cy(d) - head["cy"]) <= space * 0.62], key=lambda d: d["nx"])
                         count, expected = 0, None
                         for dot in candidates:
                             if expected is None or abs(dot["nx"] - expected) <= space * 0.16:
@@ -451,41 +458,156 @@ def resolve_pitches(page_records, page_data, rulebook, warnings):
     return resolved, arcs
 
 
-def resolve_ties(bars, arcs):
-    heads = []
-    for bar in bars:
+def resolve_ties(bars, arcs, page_data=None):
+    # Arc endpoints sit just above/below the head band; a large tie between staves can leave a gap,
+    # and a tie that follows augmentation dots starts right of the head. Match both ends against the
+    # head band first, then fall back to a same-pitch pair within reach. An arc that ends at a
+    # system edge continues at the next system's bar, so outgoing/incoming half-arcs are resolved
+    # through the next/previous bar.
+    ordered = sorted(bars, key=lambda b: b["no"])
+    notes = []
+    for bar in ordered:
         for staff, events in bar["staff"].items():
             for event in events:
-                if event["kind"] == "note":
-                    for note in event["notes"]:
-                        heads.append({"page": bar["page"], "bar": bar["no"], "staff": staff, "note": note})
-    ties, unresolved = [], []
-    for arc in arcs:
-        def candidates(x):
-            result = []
-            for head in heads:
-                note = head["note"]
-                if head["page"] != arc["page"] or abs(note["cx"] - x) > 26:
+                if event["kind"] != "note":
                     continue
-                if arc["above"]:
-                    ok = arc["ye"] - 4 <= note["hy0"] <= arc["ye"] + 26
-                else:
-                    ok = arc["ye"] - 26 <= note["hy1"] <= arc["ye"] + 4
-                if ok:
-                    edge = note["hy0"] if arc["above"] else note["hy1"]
-                    target = arc["ye"] + 2 if arc["above"] else arc["ye"] - 2
-                    result.append((abs(note["cx"] - x) + 2 * abs(edge - target), head))
-            return [h for _, h in sorted(result, key=lambda item: item[0])]
-        left, right = candidates(arc["x0"]), candidates(arc["x1"])
-        if left and right and left[0]["note"]["midi"] == right[0]["note"]["midi"]:
-            ties.append({"from": {"bar": left[0]["bar"], "staff": left[0]["staff"],
-                                  "midi": left[0]["note"]["midi"], "x": left[0]["note"]["cx"]},
-                         "to": {"bar": right[0]["bar"], "staff": right[0]["staff"],
-                                "midi": right[0]["note"]["midi"], "x": right[0]["note"]["cx"]}})
+                for note in event["notes"]:
+                    notes.append({"page": bar["page"], "sys": bar["sys"], "bar": bar["no"], "staff": staff, "note": note})
+    pages = {page["number"]: page for page in (page_data or [])}
+
+    def space_of(page_number):
+        systems = pages.get(page_number, {}).get("systems", [])
+        return staff_space_for_page([s for sys in systems for s in (sys["top"], sys["bot"])]) if systems else 25.0
+
+    def match_side(page_number, x, ye, slack):
+        space = space_of(page_number)
+        best = None
+        for entry in notes:
+            if entry["page"] != page_number:
+                continue
+            note = entry["note"]
+            dx = abs(note["cx"] - x)
+            if dx > 1.5 * space or not (note["hy0"] - slack * space <= ye <= note["hy1"] + slack * space):
+                continue
+            inside = 0.0 if note["hy0"] <= ye <= note["hy1"] else min(abs(ye - note["hy0"]), abs(ye - note["hy1"]))
+            cost = dx + 1.5 * inside
+            if best is None or cost < best[0]:
+                best = (cost, entry)
+        return best[1] if best else None
+
+    ties, slurs, unresolved = [], [], []
+    seen_arc, seen_tie = set(), set()
+    for arc in sorted(arcs, key=lambda a: (a["page"], round(a["x0"]), round(a["x1"]), round(a["ye"]))):
+        key = (arc["page"], round(arc["x0"]), round(arc["x1"]), round(arc["ye"]))
+        if key in seen_arc:
+            continue
+        seen_arc.add(key)
+        pg, x0, x1, ye = arc["page"], arc["x0"], arc["x1"], arc["ye"]
+        space = space_of(pg)
+        left, right = match_side(pg, x0, ye, 0.5), match_side(pg, x1, ye, 0.5)
+        if left is None:
+            left = match_side(pg, x0, ye, 1.05)
+        if right is None:
+            right = match_side(pg, x1, ye, 1.05)
+        if left is None or right is None or left["note"]["midi"] != right["note"]["midi"] or left["staff"] != right["staff"]:
+            best = None
+            for n_left in notes:
+                if n_left["page"] != pg or abs(n_left["note"]["cx"] - x0) > 2.1 * space:
+                    continue
+                if not (n_left["note"]["hy0"] - 1.1 * space <= ye <= n_left["note"]["hy1"] + 1.1 * space):
+                    continue
+                for n_right in notes:
+                    if (n_right["page"] != pg or n_right["staff"] != n_left["staff"] or n_right["note"]["midi"] != n_left["note"]["midi"]
+                            or abs(n_right["note"]["cx"] - x1) > 2.1 * space):
+                        continue
+                    if not (n_right["note"]["hy0"] - 1.1 * space <= ye <= n_right["note"]["hy1"] + 1.1 * space):
+                        continue
+                    cost = abs(n_left["note"]["cx"] - x0) + abs(n_right["note"]["cx"] - x1)
+                    if best is None or cost < best[0]:
+                        best = (cost, n_left, n_right)
+            if best and not (left and right and left["note"]["midi"] == right["note"]["midi"] and left["staff"] == right["staff"]):
+                left, right = best[1], best[2]
+        if left and right:
+            if left["note"]["midi"] == right["note"]["midi"] and left["staff"] == right["staff"]:
+                ties.append((left, right))
+            else:
+                slurs.append({"page": pg, "x0": round(x0, 2), "x1": round(x1, 2),
+                              "from_bar": left["bar"], "to_bar": right["bar"],
+                              "from_midi": left["note"]["midi"], "to_midi": right["note"]["midi"]})
+            continue
+        systems = pages.get(pg, {}).get("systems", [])
+        sys_index = next((i for i, system in enumerate(systems)
+                          if system["top"]["top"] - 7 * space < ye < system["bot"]["bot"] + 7 * space), None)
+        if sys_index is None:
+            unresolved.append({"page": pg, "x0": round(x0, 2), "x1": round(x1, 2), "reason": "arc outside any system"})
+            continue
+        sys_x0, sys_x1 = systems[sys_index]["top"]["x0"], systems[sys_index]["top"]["x1"]
+        if left and not right and x1 >= sys_x1 - 2.0 * space:
+            next_bar = next((b for b in ordered if b["no"] > left["bar"]
+                             and (b["page"] != pg or b["sys"] > left["sys"])), None)
+            dest = None
+            if next_bar is not None:
+                for event in next_bar["staff"][left["staff"]]:
+                    match = next((n for n in event.get("notes", []) if n["midi"] == left["note"]["midi"]), None) if event["kind"] == "note" else None
+                    if match:
+                        dest = {"page": next_bar["page"], "sys": next_bar["sys"], "bar": next_bar["no"],
+                                "staff": left["staff"], "note": match}
+                        break
+            if dest:
+                ties.append((left, dest))
+            else:
+                unresolved.append({"page": pg, "x0": round(x0, 2), "x1": round(x1, 2),
+                                   "reason": f"outgoing arc from bar {left['bar']} has no same-pitch destination"})
+        elif right and not left and x0 <= sys_x0 + 9.0 * space:
+            prev_bar = next((b for b in ordered if b["no"] == right["bar"] - 1), None)
+            source = None
+            if prev_bar is not None and prev_bar["page"] == right["page"]:
+                for event in reversed(prev_bar["staff"][right["staff"]]):
+                    match = next((n for n in event.get("notes", []) if n["midi"] == right["note"]["midi"]), None) if event["kind"] == "note" else None
+                    if match:
+                        source = {"page": prev_bar["page"], "sys": prev_bar["sys"], "bar": prev_bar["no"],
+                                  "staff": right["staff"], "note": match}
+                        break
+            if source:
+                ties.append((source, right))
+            else:
+                unresolved.append({"page": pg, "x0": round(x0, 2), "x1": round(x1, 2),
+                                   "reason": f"incoming arc into bar {right['bar']} has no same-pitch source"})
         else:
-            unresolved.append({"page": arc["page"], "x0": round(arc["x0"], 2), "x1": round(arc["x1"], 2),
-                               "left_candidates": len(left), "right_candidates": len(right)})
-    return ties, unresolved
+            slurs.append({"page": pg, "x0": round(x0, 2), "x1": round(x1, 2),
+                          "from_bar": left["bar"] if left else None, "to_bar": right["bar"] if right else None})
+    resolved_ties = []
+    for left, right in sorted(ties, key=lambda pair: (pair[0]["bar"], pair[0]["note"]["cx"])):
+        if left["bar"] == right["bar"] and abs(left["note"]["cx"] - right["note"]["cx"]) < 1:
+            continue
+        tie_key = (left["bar"], left["staff"], left["note"]["midi"], round(left["note"]["cx"], 1),
+                   right["bar"], right["staff"], right["note"]["midi"], round(right["note"]["cx"], 1))
+        if tie_key in seen_tie:
+            continue
+        seen_tie.add(tie_key)
+        resolved_ties.append({"from": {"bar": left["bar"], "staff": left["staff"],
+                                       "midi": left["note"]["midi"], "x": left["note"]["cx"]},
+                              "to": {"bar": right["bar"], "staff": right["staff"],
+                                     "midi": right["note"]["midi"], "x": right["note"]["cx"]}})
+    return resolved_ties, slurs, unresolved
+
+
+def _pickup_meter(bar):
+    # A short first bar that both staves fill exactly is an anacrusis; express its tick total as a
+    # reduced fraction of a whole note (480 ticks -> 1/8).
+    sums = [sum(event_ticks(e) for e in events) for events in bar["staff"].values()]
+    if len(sums) < 2 or len(set(sums)) != 1:
+        return None
+    ticks = sums[0]
+    if ticks <= 0 or ticks >= 3840 or ticks % DUR_TICKS["64th"]:
+        return None
+    for den in (1, 2, 4, 8, 16, 32, 64):
+        if ticks * den % 3840:
+            continue
+        num = ticks * den // 3840
+        if num < den:
+            return f"{num}/{den}"
+    return None
 
 
 def infer_meters(bars, requested="auto"):
@@ -513,10 +635,71 @@ def infer_meters(bars, requested="auto"):
                 bar["time"] = "12/8"
     if default == "3/4":
         warnings.append("3/4 and 6/8 have identical tick capacity; confirm the printed time signature")
+    pickup = _pickup_meter(bars[0]) if bars else None
+    if pickup:
+        bars[0]["time"] = pickup
+        warnings.append(f"bar {bars[0]['no']}: pickup measure -> time {pickup}")
     if bars and scores[default] < len(bars):
         warnings.append(f"Only {scores[default]} staff-bars exactly support inferred meter {default}; review tick failures")
     if len(mixed) == 2:
         warnings.append("Mixed 4/4 and 12/8 inferred from tick totals; confirm bar-level time signatures")
+    return warnings
+
+
+def _gap_pitch(system, staff_name, cy, key_acc):
+    box = system["top"] if staff_name == "treble" else system["bot"]
+    base = 38 if staff_name == "treble" else 26
+    dia = base - round((cy - box["top"]) / box["space"] * 2)
+    letter, octave = LETTERS[dia % 7], dia // 7
+    if key_acc >= 0:
+        value = 1 if letter in SHARP_ORDER[:key_acc] else 0
+    else:
+        value = -1 if letter in FLAT_ORDER[:-key_acc] else 0
+    return {"midi": 12 * (octave + 1) + SEMI[dia % 7] + value, "name": _note_name(letter, value, octave),
+            "letter": letter, "oct": octave, "acc": value, "clef": staff_name}
+
+
+def rebalance_gap_notes(bars, page_data, warnings):
+    # A note on ledger lines far below the treble staff (or far above the bass staff) can sit in
+    # the gap between the staves, so the y-midpoint staff test files it under the wrong staff. When
+    # one staff is short and the other overfull, move the gap notes whose tick total closes both
+    # staves and re-derive their pitch in the destination clef. Only an unambiguous move is taken.
+    systems = {(page["number"], si): system for page in page_data for si, system in enumerate(page["systems"])}
+    for bar in bars:
+        cap = meter_ticks(bar["time"])
+        totals = {st: sum(event_ticks(e) for e in bar["staff"][st]) for st in ("treble", "bass")}
+        if totals["treble"] == cap and totals["bass"] == cap:
+            continue
+        system = systems.get((bar["page"], bar["sys"]))
+        if not system:
+            continue
+        top_bot, bot_top, space = system["top"]["bot"], system["bot"]["top"], system["space"]
+        def in_gap(event):
+            return all(top_bot + 0.4 * space < note["cy"] < bot_top - 0.4 * space for note in event.get("notes", []))
+        solutions = []
+        for st, other in (("treble", "bass"), ("bass", "treble")):
+            idxs = [i for i, e in enumerate(bar["staff"][st]) if e["kind"] == "note" and in_gap(e)]
+            for count in (1, 2):
+                for combo in itertools.combinations(idxs, count):
+                    moved = sum(event_ticks(bar["staff"][st][i]) for i in combo)
+                    if totals[st] - moved == cap and totals[other] + moved == cap:
+                        solutions.append((st, combo))
+        if len(solutions) != 1:
+            if solutions:
+                warnings.append(f"bar {bar['no']}: {len(solutions)} ways to move gap notes between staves close the meter; left unchanged")
+            continue
+        st, combo = solutions[0]
+        other = "bass" if st == "treble" else "treble"
+        key_acc = bar["key"]["accidentals"]
+        for i in reversed(combo):
+            event = bar["staff"][st].pop(i)
+            for note in event["notes"]:
+                note.update(_gap_pitch(system, other, note["cy"], key_acc))
+            event["notes"].sort(key=lambda n: n["midi"])
+            event["staff_reassigned_from"] = st
+            bar["staff"][other].append(event)
+        bar["staff"][other].sort(key=lambda e: (e["x"], e.get("stem") or 0))
+        warnings.append(f"bar {bar['no']}: moved {len(combo)} gap note event(s) from {st} to {other} to close the meter")
     return warnings
 
 
@@ -529,14 +712,15 @@ def build_score_model(page_data, rulebook, metadata=None):
         labels_by_page[page["number"]] = labels
     bars, arcs = resolve_pitches(all_records, page_data, rulebook, warnings)
     apply_midbar_clef_policy(bars, warnings)
-    ties, unresolved = resolve_ties(bars, arcs)
     warnings.extend(infer_meters(bars))
+    rebalance_gap_notes(bars, page_data, warnings)
+    ties, slurs, unresolved = resolve_ties(bars, arcs, page_data)
     proposals = []
     for page in page_data:
         space = staff_space_for_page([s for sys in page["systems"] for s in (sys["top"], sys["bot"])])
         proposals.extend(unclassified_clusters(page["atoms"], rulebook, space))
     model = {"format": "guitar-pro-pdf-score/1", "meta": metadata or {}, "bars": bars,
-             "ties": ties, "unresolved_arcs": unresolved, "proposals": proposals,
+             "ties": ties, "slurs": slurs, "unresolved_arcs": unresolved, "proposals": proposals,
              "dynamics": [], "hairpins": [], "dims": [], "ottavas": [], "arpeggios": [],
-             "pedals": [], "tempo": [], "warnings": warnings}
+             "pedals": [], "tempo": [], "master": {}, "warnings": warnings}
     return model

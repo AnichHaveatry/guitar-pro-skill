@@ -96,6 +96,34 @@ Limits — read the extractor `warnings` first; each is a review item, not a suc
 - `master` is filled automatically here; spot-check repeats and endings against the source when they
   matter.
 
+### Fontless-vector path: automatic repairs and limits
+
+- Durations come from beams and flags: single-hook flag (`flag`) = eighth, double-hook flag
+  (`flag_sixteenth`) = sixteenth. A chord's stem direction is the side away from the chord centre of
+  gravity, decided after all heads are attached (an offset second's lower head must not flip it).
+- A dot beside a note on a line is shifted up to half a space into the adjacent space; dots are
+  matched within 0.62 staff space of a chord head.
+- A shorter first bar that both staves fill exactly becomes a pickup bar with its fraction meter
+  (480 ticks → `1/8`) and a warning.
+- Gap notes: ledger notes that sit in the gap between the staves (closer to the other staff) are
+  filed under the wrong staff by the y-midpoint test. When one staff is short and the other overfull
+  and exactly one move of one or two gap-note events closes both meters, the move is made
+  (`staff_reassigned_from`, warning) and the pitch is re-derived in the destination clef. Check
+  those bars on the overlay; an ambiguous case is left unchanged and fails the tick audit.
+- Ties: arc ends match the head band first, then a same-pitch pair within reach (large arcs, arcs
+  starting after augmentation dots). Arcs ending at a system edge continue at the next system's
+  bar, and arcs starting at one come from the previous bar's bar; both halves dedupe to one tie.
+  Remaining same-pitch arcs go to `slurs`, the rest to `unresolved_arcs` with a reason. A tie into
+  a chord member is one entry per pitch.
+- Dashed ottava lines down to about 2.5 spaces are detected. A bare arpeggio squiggle with no
+  arrowhead is rolled low-to-high (`direction: up`) with a warning — confirm descending rolls.
+- Pedals: a horizontal line below the staff with no `Ped.` text and no pedal already open is not a
+  pedal (warning only), so stray rules do not invent pedal spans.
+- Tempo: the digit reader is a width/counter heuristic. Outline glyphs can turn `3`/`4`/`5` into
+  `0` or drop them (e.g. `115` → `110`, `134` → `100`). Compare `tempo` with the printed marks on
+  the overlay and correct the model before building; do not trust a plausible-looking BPM.
+- `master` repeats, endings and fermatas are not detected on this path.
+
 ### Gate 2 — close the model before building
 
 Resolve in this order:
@@ -108,8 +136,9 @@ Resolve in this order:
    sounding pitch separately from written pitch. A clef that changes mid-bar cannot be stored in
    Guitar Pro (one clef per bar): the extractor keeps the source sequence in `midbar_clefs` and
    writes the clef with the smaller worst-case ledger stack into `clef`, with a warning — check it.
-3. **Unresolved arcs and attachment warnings.** Same-pitch arcs become ties; different pitches are
-   slurs or extraction errors. Review cross-system ties globally.
+3. **Unresolved arcs and attachment warnings.** Same-pitch arcs become ties (including ties across
+   a system break, written as one entry); different pitches go to `slurs` or are extraction errors.
+   Review ties into chords and every `unresolved_arcs` entry globally.
 4. **Unclassified clusters.** Classify recurring shapes that affect notes, rhythm, clefs,
    accidentals or marks. Header/title text may remain unclassified.
 5. **Explicit uncertainty.** On the fontless-vector path `master` repeats/endings/fermatas are not
@@ -172,7 +201,11 @@ the real acceptance test for RSE/MIDI sound and GP-specific display semantics.
 `data/glyph-rules.json` is the single machine-readable glyph source. Widths and heights are multiples
 of staff space, never fixed pixels. Each rule has an id, label, inclusive geometry bounds, status and
 short evidence. Multiple rules may share a label for renderer variants; ambiguous classifications
-must remain reviewable.
+must remain reviewable. Rules named `*.pdfkit` / `*.generic` cover two earlier renderers; the
+`outline.*` rules cover a path-outline renderer (heads drawn as 4-curve paths with separate
+counters, treble clef `nc 26` / `nl 0`, double-hook flag labelled `flag_sixteenth`). When a new
+renderer appears, read its `proposals.json` and run the steps below rather than renaming labels the
+model code already understands.
 
 During a job, put discoveries in `work/rule-proposals.json` (or the job's proposal directory):
 

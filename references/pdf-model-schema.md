@@ -101,8 +101,11 @@ An underfull bar is not automatically an implicit rest; prove it against the sou
   the repeat sign at its left, `doubleBars` the bar whose right barline is the double line.
 - `text_marks` (informational): `{kind, text, bar, page, x, y}` with `kind` such as `rehearsal`,
   `expression`, `jump` (D.S./D.C./Fine/To Coda), `segno`, `coda`. Not written to GP.
-- `slurs` (informational): `{page, x0, x1, from_bar, to_bar}`. Not written to GP or compared by the
-  audit; ties are the only curves in `ties`.
+- `slurs` (informational): `{page, x0, x1, from_bar, to_bar}` plus optional `from_midi`/`to_midi`;
+  any endpoint may be null when unmatched. Not written to GP or compared by the audit; ties are the
+  only curves in `ties`.
+- `unresolved_arcs` (informational): `{page, x0, x1, reason}` for curves that could not be tied or
+  called a slur.
 - `unsupported_marks`: recognized source marks with no builder field — `{kind, detail, ...}` such as
   `kind: "dynamic", detail: "sfp"` or `kind: "articulation", detail: "staccatissimo"`. Review and
   enter in Guitar Pro by hand; nothing silently disappears without this entry or a warning.

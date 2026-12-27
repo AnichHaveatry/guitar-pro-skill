@@ -149,7 +149,7 @@ def command_extract(args):
                       "dynamics": len(model["dynamics"]), "hairpins": len(model["hairpins"]),
                       "ottavas": len(model["ottavas"]), "arpeggios": len(model["arpeggios"]),
                       "pedal_markers": len(model["pedals"]), "tempo": len(model["tempo"]),
-                      "fermatas": len(model["master"].get("fermatas", [])),
+                      "fermatas": len((model.get("master") or {}).get("fermatas", [])),
                       "text_marks": len(model.get("text_marks", [])),
                       "unsupported_marks": len(model.get("unsupported_marks", [])),
                       "tick_errors": len(audit["errors"]), "warnings": len(audit["warnings"]),
