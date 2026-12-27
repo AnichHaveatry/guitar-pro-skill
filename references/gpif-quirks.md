@@ -113,9 +113,11 @@ program 0, track name e.g. `Piano`. GP still stores every staff as if it had str
   `<Value>${automation.value|0} 2</Value>` — the reference note is lost; see
   `notation-marks.md` (Tempo) for the GPIF text to patch for ♩. = 68.
 - **Tempo text order**: a tempo automation's optional `<Text>` (tempo words) must come before
-  `<Value>`; `Gp7Exporter` writes it after, and Guitar Pro then ignores it (alphaTab's preview
-  still shows the words). `postProcessGpif` reorders it to GP's own order (`<Text>` between
-  `<Visible>` and `<Value>`); `selfcheck` asserts the order.
+  `<Value>` and be a CDATA section, as in GP's own files
+  (`<Visible>true</Visible><Text><![CDATA[Andante rusticana]]></Text><Value>75 2</Value>`);
+  `Gp7Exporter` writes it after `<Value>` as a plain text node, and Guitar Pro then does not show
+  the words (alphaTab's preview still does). `postProcessGpif` reorders and CDATA-wraps it;
+  `selfcheck` asserts the form.
 - **Display transposition / ottava**: `Track/<Transpose><Octave>o</Octave><Chromatic>c` maps to
   `staff.displayTranspositionPitch = o*12 + c` on import (alphaTab's alphaTex import defaults
   guitar programs 24–35 to −12, i.e. `<Octave>-1</Octave>`). Display formula (also in

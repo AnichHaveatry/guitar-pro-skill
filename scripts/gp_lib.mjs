@@ -658,11 +658,15 @@ export function postProcessGpif(gpifXml, ir = null) {
       xEl.appendChild(xp);
     }
   }
-  // Guitar Pro reads automation fields in order: a tempo <Text> written after <Value> (alphaTab's
-  // Gp7Exporter order) is ignored and the tempo words never show; GP's own files put Text before Value.
+  // Guitar Pro reads automation fields in order and ignores a tempo <Text> written after <Value>
+  // (alphaTab's Gp7Exporter order); GP's own files put Text before Value and wrap the words in CDATA.
   for (const a of els(el(el(root, 'MasterTrack'), 'Automations'), 'Automation')) {
     const tEl = el(a, 'Text'), vEl = el(a, 'Value');
-    if (tEl && vEl && els(a).indexOf(tEl) > els(a).indexOf(vEl)) a.insertBefore(tEl, vEl);
+    if (!tEl) continue;
+    if (vEl && els(a).indexOf(tEl) > els(a).indexOf(vEl)) a.insertBefore(tEl, vEl);
+    const words = tEl.textContent;
+    while (tEl.firstChild) tEl.removeChild(tEl.firstChild);
+    tEl.appendChild(doc.createCDATASection(words));
   }
   return new XMLSerializer().serializeToString(doc);
 }

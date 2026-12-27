@@ -111,9 +111,10 @@ rest; prove it against the source.
   keeps one automation per position and cannot re-press there, while every note between the two
   spans stays covered. To keep an audible re-press, write `up` at `ratio − 0.001` and `down` at the
   beat ratio: alphaTab drops one marker when an `up` and a `down` share a ratio.
-- `tempo`: `{bar, bpm}`, optional `text` for printed tempo words (written as the tempo automation
-  `<Text>`, e.g. `Andante rusticana`; `postProcessGpif` puts it before `<Value>`, the order Guitar
-  Pro reads). If absent, the builder uses 120 with a warning; prefer an explicit value.
+- `tempo`: `{bar, bpm}`, optional `text` for printed tempo words (written as a CDATA `<Text>` in the
+  tempo automation before `<Value>`, the form Guitar Pro writes, e.g.
+  `<Text><![CDATA[Andante rusticana]]></Text>`; `postProcessGpif` produces it). If absent, the
+  builder uses 120 with a warning; prefer an explicit value.
 - `master`: optional `repeatStart: [bar]`, `repeatEnd: [{bar, count}]`,
   `alternateEndings: [{bar, value}]`, `doubleBars: [bar]`,
   `fermatas: [{bar, type, offset}]` (where `type` is `Short`/`Medium`/`Long` and `offset` is the tick

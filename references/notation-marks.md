@@ -231,11 +231,13 @@ alphaTab: `M.Automation.buildTempoAutomation(false, ratioPosition, value, refere
 Tempo automations live on the MasterBar where the change starts; `Position` is the ratio in bar.
 
 Tempo words (`Andante`, `Allegretto` …) are an optional `<Text>` in the same tempo `<Automation>`.
-Guitar Pro reads automation fields **in order**: `<Text>` goes between `<Visible>` and `<Value>`
-(GP's own files write `<Text><![CDATA[…]></Text>` there). alphaTab's `Gp7Exporter` emits `<Text>`
-after `<Value>`, which Guitar Pro silently ignores — the words never show in GP even though
-alphaTab's preview renders them. `postProcessGpif` moves `<Text>` before `<Value>`; read the words
-from the model's `tempo[].text` and set `automation.text` on the built tempo automation.
+Guitar Pro reads automation fields **in order** and expects GP's own serialization:
+`<Visible>true</Visible><Text><![CDATA[…]></Text><Value>…</Value>`. alphaTab's `Gp7Exporter`
+emits `<Text>` after `<Value>` as a plain text node — the words never show in Guitar Pro even
+though alphaTab's preview renders them. `postProcessGpif` moves `<Text>` before `<Value>` and
+rewrites it as a CDATA section; read the words from the model's `tempo[].text` and set
+`automation.text` on the built tempo automation. (An order-only fix without CDATA still did not
+display in GP; the CDATA form matches a GP-saved file byte for byte.)
 
 ## Clef changes and key / time changes
 
