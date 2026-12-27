@@ -68,7 +68,7 @@ fret 4/5/6 (fret 4 also has `slideIn: "below"`), and `slideOut: "up"` on fret 7.
 | Tuplet | `Rhythm/PrimaryTuplet num den` | `tuplet: [num, den]` | `{tu 3}` (= 3:2) or `{tu 5 2}` |
 | Dots | `Rhythm/AugmentationDot count` | `dots: 1\|2` | `{d}` / `{dd}` |
 | Grace notes | `<GraceNotes>OnBeat\|BeforeBeat</GraceNotes>` on its own beat | `grace: "onBeat"\|"beforeBeat"` on the grace beat (consumes 0 ticks) | `{gr ob}` / `{gr bb}` |
-| Arpeggio down / up | `<Arpeggio>Down\|Up</Arpeggio>` + `XProperty 687931393` (duration ticks), `687931394` = 1 | `arpeggio: "down"\|"up"`, `arpDur` | `{ad 226}` / `{au}` |
+| Arpeggio down / up | `<Arpeggio>Down\|Up</Arpeggio>` + `XProperty 687931393` (GP duration: 480 ticks/quarter, 30..480 = 64th..quarter), `687931394` = 1 | `arpeggio: "down"\|"up"`, `arpDur` (GP value, e.g. 226) | `{ad N}` / `{au}` (alphaTab ticks, 960/quarter = 2 × `arpDur`, e.g. `{ad 452}`) |
 | Brush up / down | `Properties/Property Brush/Direction` + `XProperty 687935489` (duration ticks), `687935490` = 1 | `brush: "up"\|"down"`, `brushDur` | `{bu 30}` / `{bd}` |
 | Dynamic | `<Dynamic>MF</Dynamic>` | `dynamic: "mf"` | `{dy mf}` (alphaTab default is `f`, so the compiler always emits it) |
 | Simile | `Bar/SimileMark Simple` + `Voices -1 -1 -1 -1` | `simile: "simple"`, `voices: []` | not expressible → set on the alphaTab model and strip beats from the GPIF |
@@ -81,9 +81,13 @@ fret 4/5/6 (fret 4 also has `slideIn: "below"`), and `slideOut: "up"` on fret 7.
    `tuning[index] + fret + capo`, rewrite `ConcertPitch` (GP octave = `floor(midi/12)`) and
    `TransposedPitch` (`floor((midi - transposeOctave*12 - chromatic)/12)`), and add the missing
    `Property name="Harmonic"><Enable/></Property`.
-2. **XProperty ids** — alphaTab writes arpeggio durations under the brush id (`687935489`). Rewritten
+2. **XProperty ids and arpeggio duration scale** — alphaTab writes arpeggio durations under the brush id (`687935489`). Rewritten
    to GP's arpeggio ids (`687931393` duration, `687931394` = 1) and brush ids (`687935489`,
-   `687935490`).
+   `687935490`). GP's arpeggio duration counts **480 ticks per quarter** (30..480 = 64th..quarter,
+   GP6 `setByGP6Standard`), while alphaTab's `Beat.brushDuration` / `{ad N}` counts 960; the
+   rewritten value is therefore `brushDuration / 2`. IR `arpDur` keeps GP's value: `irFromAlphaTab`
+   divides by 2, `alphaTexFromIr` multiplies by 2. Copying the alphaTab value straight through makes
+   the roll twice as long as intended when opened in Guitar Pro.
 3. **Empty / simile bars** — alphaTab always needs a rest beat; its GPIF then contains a voice/beat.
    Stripped to `<Voices>-1 -1 -1 -1</Voices>` with the voice/beat/note elements removed.
 4. **Sound program** — `Sounds/Sound/MIDI/Program` is written from the default program before the

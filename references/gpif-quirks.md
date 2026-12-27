@@ -263,7 +263,10 @@ probe exports. A drum-kit track is one staff (`Staves/Staff` with the usual 6-ze
   the fretted pitch (`tuning + fret`). Fret 12 sounds the same pitch as the fretted note, fret 7
   sounds an octave above it. `gp_read`/`gp_verify` round-trip it; alphaTex is `{nh}`.
 - **Arpeggio / brush**: beat-level `arpeggio: "up"|"down"` + `arpDur`, `brush: "up"|"down"` +
-  `brushDur` (GP ticks, e.g. 226 rolled chord, 60 brush). `postProcessGpif` fixes the XProperty ids.
+  `brushDur` (e.g. 226 rolled chord, 60 brush). `arpDur` is GP's arpeggio duration scale (480 ticks
+  per quarter, 30..480 = 64th..quarter); `brushDur` is alphaTab's 960-per-quarter scale.
+  `postProcessGpif` fixes the XProperty ids and halves the arpeggio duration into GP's scale
+  (alphaTab `brushDuration` 360 → `687931393` 180); a GP re-save writes the same 480-scale value back.
   GPIF `Down` (alphaTab `ArpeggioDown`, 4) is the low-to-high roll, drawn with the arrowhead at the
   top pointing up; `Up` (3) draws the arrowhead at the bottom pointing down (alphaTab's brush
   renderer and GPIF writer case 3/4). Map a printed up-arrow to `Down`.

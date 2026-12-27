@@ -81,7 +81,9 @@ rest; prove it against the source.
 ## Marks
 
 - `ties`: `{from: {bar, staff, midi, x}, to: {bar, staff, midi, x}}`. Coordinates identify the exact
-  chord member. Same-pitch arcs are candidates, not proof of ties.
+  chord member. Same-pitch arcs are candidates, not proof of ties. GP ties cannot cross staves, so
+  `from.staff` and `to.staff` must match: a continuation printed on the other staff belongs to the
+  origin note's staff.
 - `dynamics`: `{bar, staff, event, value, x}`, plus optional `voice` (default 0). Values `ppp`
   through `fff`. A mark persists on its own staff and voice until the next mark; it does not
   automatically affect the other staff. When one printed dynamic governs two voices of the same
@@ -106,8 +108,10 @@ rest; prove it against the source.
   GPIF/alphaTab name the low-to-high roll `Down` (`ArpeggioDown` draws the top, upward arrowhead), so
   the builder writes `Down` for `up` and the audit expects the same. `null` (arrowhead without a
   body) falls back to `up` with a builder warning. A printed score has no roll speed: the builder
-  sets the GP arpeggio duration (`brushDuration`, ticks) to half of the event's own tick value
-  (dots and tuplets included, e.g. quarter chord → 480).
+  sets alphaTab's `brushDuration` (960 ticks/quarter) to half of the event's own tick value
+  (dots and tuplets included, e.g. quarter chord → 480); `postProcessGpif` writes GP's own
+  480-ticks-per-quarter `687931393` = `brushDuration / 2` = event ticks / 4 (quarter chord → 240),
+  and the audit expects that same stored value.
 - `pedals`: `{bar, ratio, type}` where `type` is `down` or `up`, ratio is within `[0, 0.999]`, and the
   marker belongs to the lower staff. Positions are beat positions, not bar-width proportions: the
   `Ped.` text x and the line's end-hook x are mapped onto the beat ticks of that bar using the

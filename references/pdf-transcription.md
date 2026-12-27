@@ -145,6 +145,10 @@ Limits — read the extractor `warnings` first; each is a review item, not a suc
   A tie into a chord member is one entry per pitch; a tied chord draws one arc per pitch (above the
   top and below the bottom notehead) and the resolver can drop one of them silently — compare the
   `B*` arc atoms against `ties` (same-pitch head pair on both ends) and add missed ties to the model.
+  **Cross-staff ties**: GP ties only join notes on the same staff. When a curve carries a note
+  across staves (the continuation is printed on the other staff, e.g. a bass voice's last note
+  written in the treble region of the next bar), transcribe the continuation on the staff of the
+  origin note and join the pair there — never leave it as an isolated note on the other staff.
 - Dynamics `mp`/`mf`: the `m` glyph left of `p`/`f` is paired by top edge or vertical centre, so an
   italic `f` that rises above the `m` still yields `mf` rather than `f`. A `pp` drawn as two
   separate `p` glyphs on one baseline ~1–2 spaces apart is paired into one `pp` mark (a single `pp`
@@ -252,7 +256,9 @@ Resolve in this order:
   (`arpeggio` + `arpeggio_body` rules). GPIF names the low-to-high roll `Down`, so the builder
   inverts the printed direction; do not "fix" that back. Printed scores carry no roll speed, so
   the builder spreads the chord over half of the event's own tick value (`brushDuration = ticks/2`,
-  dots and tuplets included) — the chord's written note length itself is unchanged.
+  dots and tuplets included) — the chord's written note length itself is unchanged. GP stores its
+  own arpeggio duration (XProperty `687931393`) on a 480-ticks-per-quarter scale, half of alphaTab's,
+  so the built GPIF carries `ticks/4` (dotted eighth → 720 / 4 = 180) and the audit checks that value.
 - **Pitch spelling** follows the source: read the letter/accidental from the notehead position and
   the in-bar accidental state, keep enharmonics as printed (`B#`, `E#`, `F##`), and write double
   sharp as `x`. alphaTab alone spells by key signature; the builder rewrites both pitch properties
@@ -302,7 +308,8 @@ Require all three local checks:
 - model audit: zero tick errors;
 - `gp_verify`: PASS;
 - `pdf_gp_audit`: PASS across both staves, pitches, written/sounding octaves, ties, slurs, dynamics,
-  hairpins, free text, arpeggios, pedals, tempo, directions and `String`/`Fret` playback positions.
+  hairpins, free text, arpeggios (direction and duration), pedals, tempo, directions and
+  `String`/`Fret` playback positions.
 
 Generate overlays/previews on demand for flagged systems. A full page-by-page visual reread is a
 review choice, not a mandatory substitute for deterministic checks. Guitar Pro play-testing remains

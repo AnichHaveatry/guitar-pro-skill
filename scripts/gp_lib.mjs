@@ -21,6 +21,10 @@ export const XP_ARPEggio_DURATION = '687931393';
 export const XP_ARPEggio_FLAG = '687931394';
 export const XP_BRUSH_DURATION = '687935489';
 export const XP_BRUSH_FLAG = '687935490';
+// GP's arpeggio duration XProperty (687931393) counts 480 ticks per quarter (30..480 = 64th..quarter
+// note, GP6's setByGP6Standard scale); alphaTab's Beat.brushDuration and alphaTex `{ad N}` count
+// 960 ticks per quarter. IR `arpDur` uses GP's value (as read from a GPIF); convert on the way in/out.
+const ARP_DUR_GP_TO_ALPHATAB = 2;
 
 // ---------------------------------------------------------------- small helpers
 
@@ -349,7 +353,7 @@ export function irFromAlphaTab(score) {
           else if (beat.brushType === 1) irBeat.brush = 'up';
           else if (beat.brushType === 2) irBeat.brush = 'down';
           if (beat.brushDuration) {
-            if (irBeat.arpeggio) irBeat.arpDur = beat.brushDuration;
+            if (irBeat.arpeggio) irBeat.arpDur = round(beat.brushDuration / ARP_DUR_GP_TO_ALPHATAB, 3);
             if (irBeat.brush) irBeat.brushDur = beat.brushDuration;
           }
           irBeat.notes = (beat.notes ?? []).map((n) => {
@@ -451,8 +455,8 @@ function encodeBeat(beat, barNo) {
   if (beat.grace === 'onBeat') beatProps.push('gr ob');
   else if (beat.grace === 'beforeBeat') beatProps.push('gr bb');
   beatProps.push(`dy ${String(beat.dynamic ?? 'mf').toLowerCase()}`);
-  if (beat.arpeggio === 'down') beatProps.push(`ad${beat.arpDur != null ? ' ' + beat.arpDur : ''}`);
-  else if (beat.arpeggio === 'up') beatProps.push(`au${beat.arpDur != null ? ' ' + beat.arpDur : ''}`);
+  if (beat.arpeggio === 'down') beatProps.push(`ad${beat.arpDur != null ? ' ' + Math.round(beat.arpDur * ARP_DUR_GP_TO_ALPHATAB) : ''}`);
+  else if (beat.arpeggio === 'up') beatProps.push(`au${beat.arpDur != null ? ' ' + Math.round(beat.arpDur * ARP_DUR_GP_TO_ALPHATAB) : ''}`);
   if (beat.brush === 'up') beatProps.push(`bu${beat.brushDur != null ? ' ' + beat.brushDur : ''}`);
   else if (beat.brush === 'down') beatProps.push(`bd${beat.brushDur != null ? ' ' + beat.brushDur : ''}`);
   if (notes.some((n) => n.marks?.tap)) beatProps.push('tt');
@@ -648,7 +652,7 @@ export function postProcessGpif(gpifXml, ir = null) {
     let xEl = el(bEl, 'XProperties');
     if (!xEl) { xEl = doc.createElement('XProperties'); bEl.appendChild(xEl); }
     while (xEl.firstChild) xEl.removeChild(xEl.firstChild);
-    const ids = isArp ? [[XP_ARPEggio_DURATION, Math.round(dur)], [XP_ARPEggio_FLAG, 1]] : [[XP_BRUSH_DURATION, Math.round(dur)], [XP_BRUSH_FLAG, 1]];
+    const ids = isArp ? [[XP_ARPEggio_DURATION, Math.round(dur / ARP_DUR_GP_TO_ALPHATAB)], [XP_ARPEggio_FLAG, 1]] : [[XP_BRUSH_DURATION, Math.round(dur)], [XP_BRUSH_FLAG, 1]];
     for (const [xid, val] of ids) {
       const xp = doc.createElement('XProperty');
       xp.setAttribute('id', xid);

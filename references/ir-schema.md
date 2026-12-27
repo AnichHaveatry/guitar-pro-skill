@@ -54,7 +54,7 @@ A bar whose `voices` is empty (and no `simile`) is written as an empty bar (four
 | `tuplet` | `[num, den]` | e.g. `[3, 2]` eighth-note triplet, `[5, 4]`, `[3, 2]` on 16ths; ticks × den / num |
 | `dynamic` | string, default `mf` | `ppp pp p mp mf f ff fff` (any alphaTab `DynamicValue` name) |
 | `grace` | `"onBeat"` or `"beforeBeat"` | marks the beat as a grace beat holding grace notes; it is written before the main beat and consumes **0** ticks |
-| `arpeggio` | `"down"` or `"up"` | on chords; optional `arpDur` (GP tick value, e.g. 226) |
+| `arpeggio` | `"down"` or `"up"` | on chords; optional `arpDur` (GP's own arpeggio duration, 480 ticks per quarter, e.g. 226 — half of alphaTab's 960-scale `brushDuration`) |
 | `brush` | `"up"` or `"down"` | brush/strum stroke on chords; optional `brushDur` (e.g. 30) |
 | `notes` | array | `[]` = rest; one note = single note; several notes = chord (one per string) |
 
