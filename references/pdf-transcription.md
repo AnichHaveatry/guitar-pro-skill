@@ -117,13 +117,23 @@ Limits — read the extractor `warnings` first; each is a review item, not a suc
   note whose printed accidental is re-derived from the key signature alone needs a pitch check.
 - Tuplet digits: a printed `3` is attached to the single best group of three consecutive 16th notes
   on one staff (nearest horizontally, then to the staff centre). Other tuplet ratios are not inferred.
-- Ties: arc ends match the head band first, then a same-pitch pair within reach (large arcs, arcs
-  starting after augmentation dots). Arcs ending at a system edge continue at the next system's
-  bar, and arcs starting at one come from the previous bar's bar; both halves dedupe to one tie.
-  Remaining same-pitch arcs go to `slurs`, the rest to `unresolved_arcs` with a reason. A tie into
-  a chord member is one entry per pitch; a tied chord draws one arc per pitch (above the top and
-  below the bottom notehead) and the resolver can drop one of them silently — compare the `B*` arc
-  atoms against `ties` (same-pitch head pair on both ends) and add missed ties to the model.
+- Ties and slurs: each arc tip is matched to a notehead in the same system. First by the head band
+  (notehead vertical span ±0.5 space, widened once to ±1.05 space; cost = horizontal offset +
+  4 × vertical miss, so an overlapping chord member's band does not steal a tie arc). Slur tips
+  float above or below the staff instead of touching the head, so a tip that misses the band is
+  matched by x (±1.2 spaces) to the top note of the stack under it (arc above) or the bottom note
+  (arc below), within 4 spaces on that side. With both ends resolved: same staff, same pitch and
+  consecutive events (no rest and no same-pitch note between them on that staff's timeline — other
+  voices of a merged bar do not break it) is a tie; anything else is a slur. A curve broken by a
+  system break arrives as two half-arcs — outgoing at the right system edge, incoming within ~9
+  spaces of the next system's left edge — and they are paired (same-pitch consecutive → tie, else
+  one slur from the outgoing note to the incoming one); an unpaired half falls back to the same-pitch
+  note in the next/previous bar. Curves with one resolved end and no next/previous system become a
+  one-ended slur; with no end at all they go to `unresolved_arcs` with a reason. Slur entries carry
+  resolved endpoints (`from_*`/`to_*`), are built into the GP legato chain and compared by the audit.
+  A tie into a chord member is one entry per pitch; a tied chord draws one arc per pitch (above the
+  top and below the bottom notehead) and the resolver can drop one of them silently — compare the
+  `B*` arc atoms against `ties` (same-pitch head pair on both ends) and add missed ties to the model.
 - Dynamics `mp`/`mf`: the `m` glyph left of `p`/`f` is paired by top edge or vertical centre, so an
   italic `f` that rises above the `m` still yields `mf` rather than `f`.
 - Accents (`accent` label, filled `>` wedge) and staccato dots (`staccato_dot` label, a small dot
@@ -144,7 +154,7 @@ Limits — read the extractor `warnings` first; each is a review item, not a suc
 - Tempo: the digit reader is a width/counter heuristic. Outline glyphs can turn `3`/`4`/`5` into
   `0` or drop them (e.g. `115` → `110`, `134` → `100`). Compare `tempo` with the printed marks on
   the overlay and correct the model before building; do not trust a plausible-looking BPM.
-- `master` repeats, endings and fermatas are not detected on this path.
+- `master` repeats, endings, fermatas and `directions` are not detected on this path.
 
 ### Gate 2 — close the model before building
 
@@ -158,9 +168,10 @@ Resolve in this order:
    sounding pitch separately from written pitch. A clef that changes mid-bar cannot be stored in
    Guitar Pro (one clef per bar): the extractor keeps the source sequence in `midbar_clefs` and
    writes the clef with the smaller worst-case ledger stack into `clef`, with a warning — check it.
-3. **Unresolved arcs and attachment warnings.** Same-pitch arcs become ties (including ties across
-   a system break, written as one entry); different pitches go to `slurs` or are extraction errors.
-   Review ties into chords and every `unresolved_arcs` entry globally.
+3. **Unresolved arcs and attachment warnings.** Same-pitch consecutive arcs become ties (including
+   ties across a system break, written as one entry); every other resolved curve is a slur, built
+   into the GP legato chain and compared by the audit. Review ties into chords, one-ended slurs and
+   every `unresolved_arcs` entry globally.
 4. **Unclassified clusters.** Classify recurring shapes that affect notes, rhythm, clefs,
    accidentals or marks. Header/title text may remain unclassified.
 5. **Explicit uncertainty.** On the fontless-vector path `master` repeats/endings/fermatas are not
@@ -215,6 +226,18 @@ Resolve in this order:
   sharp as `x`. alphaTab alone spells by key signature; the builder rewrites both pitch properties
   from the model's `letter`/`acc`/`oct`.
 - **Ottava** marks cover note events only; a rest under the bracket carries no ottava property.
+  Check each ottava's `staff`, `direction` and beat `voice` against the notes the bracket actually
+  frames: a bracket standing near the gap or the other staff can be attached to the wrong staff or
+  read as `8vb`/`dim.` instead of `8va`. When it covers only one voice (an upper voice on a bass
+  clef, an ornamental run over a sustained chord), put that voice's beats only; the sustained voice
+  keeps concert pitch.
+- **Dynamics between the staves** apply to both. A `p`/`mp`/`f` printed in the gap of a grand staff
+  is a system dynamic, but the model binds a mark to one staff and the other keeps its previous
+  level (default `mf`): copy the mark onto both staves at the same bar/event (per voice where the
+  part has several).
+- **Navigation words and signs** (`Segno`, `Coda`, `To Coda`, `D.S. al Coda`, `D.C.`, `Fine`) arrive
+  as `text_marks` only; enter them in `master.directions` from review so playback and the audit
+  cover them (schema `master`).
 - **Barlines.** A section double barline is a thin pair of vertical strokes at a bar's right edge
   (`master.doubleBars` = that bar; in Guitar Pro it is the right barline of the bar before the
   next section). Repeat signs (thick+thin, wider pair, with dots) and the final barline look
@@ -234,8 +257,8 @@ Require all three local checks:
 
 - model audit: zero tick errors;
 - `gp_verify`: PASS;
-- `pdf_gp_audit`: PASS across both staves, pitches, written/sounding octaves, ties, dynamics,
-  hairpins, arpeggios, pedals, tempo and `String`/`Fret` playback positions.
+- `pdf_gp_audit`: PASS across both staves, pitches, written/sounding octaves, ties, slurs, dynamics,
+  hairpins, arpeggios, pedals, tempo, directions and `String`/`Fret` playback positions.
 
 Generate overlays/previews on demand for flagged systems. A full page-by-page visual reread is a
 review choice, not a mandatory substitute for deterministic checks. Guitar Pro play-testing remains

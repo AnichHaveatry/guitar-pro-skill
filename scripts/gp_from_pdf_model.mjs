@@ -153,7 +153,7 @@ for (const sourceBar of model.bars) {
             if (sourceNote.staccato) note.isStaccato = true;
             if (sourceNote.accent) note.accentuated = ACCENTUATION[sourceNote.accent] ?? M.AccentuationType.Normal;
             beat.addNote(note);
-            refs.push({ midi, written: sourceNote.midi, x: sourceNote.cx, note, voice: voiceIndex });
+            refs.push({ midi, written: sourceNote.midi, x: sourceNote.cx, note, voice: voiceIndex, beat });
           }
           if (ottava) beat.ottava = ottava === 'down' ? M.Ottavia._8vb : M.Ottavia._8va;
           if (arpeggioAt.has(`${sourceBar.no}:${staffName}:${voiceIndex}:${eventIndex}`)) {
@@ -212,6 +212,41 @@ for (const tie of model.ties || []) {
   tieCount++;
 }
 
+// A slur is a legato chain: every beat from the source beat up to (not including) the destination beat
+// carries isLegatoOrigin; the GPIF writer turns that into <Legato origin="true"/> on those beats.
+let slurCount = 0, slursSkipped = 0;
+for (const slur of model.slurs || []) {
+  const refsReady = slur.from_bar && slur.to_bar && slur.from_staff && slur.to_staff
+    && slur.from_x != null && slur.to_x != null && slur.from_midi != null && slur.to_midi != null;
+  if (!refsReady) { slursSkipped++; continue; }
+  const find = (bar, staff, midi, x) => {
+    const hit = [];
+    for (const [key, refs] of noteRefs) {
+      if (!key.startsWith(`${bar}:${staff}:`)) continue;
+      for (const n of refs) if (n.written === midi && Math.abs(n.x - x) < 2) hit.push(n);
+    }
+    return hit;
+  };
+  const sources = find(slur.from_bar, slur.from_staff, slur.from_midi, slur.from_x);
+  const destinations = find(slur.to_bar, slur.to_staff, slur.to_midi, slur.to_x);
+  let source, destination;
+  for (const candidate of sources) {
+    const match = destinations.find(d => d.voice === candidate.voice);
+    if (match) { source = candidate; destination = match; break; }
+  }
+  if (!source || source.beat === destination.beat) throw new Error(`Slur endpoints not found in one voice: ${JSON.stringify(slur)}`);
+  const chain = [];
+  for (const bar of barObjects[slur.from_staff]) {
+    const voice = bar.voices[source.voice];
+    if (voice) chain.push(...voice.beats);
+  }
+  const start = chain.indexOf(source.beat);
+  const end = chain.indexOf(destination.beat);
+  if (start < 0 || end <= start) throw new Error(`Slur destination is not after its source: ${JSON.stringify(slur)}`);
+  for (let i = start; i < end; i++) chain[i].isLegatoOrigin = true;
+  slurCount++;
+}
+
 const pedalsByBar = new Map();
 for (const marker of model.pedals || []) {
   if (!pedalsByBar.has(marker.bar)) pedalsByBar.set(marker.bar, []);
@@ -238,9 +273,18 @@ else if (!tempoMarks.some(t => t.bar === 1)) {
   console.warn('WARN: model has no tempo at bar 1; initial 120 BPM added before the first printed tempo');
 }
 for (const tempo of tempoMarks) {
-  score.masterBars[tempo.bar - 1].tempoAutomations.push(M.Automation.buildTempoAutomation(false, 0, tempo.bpm, 2));
+  const automation = M.Automation.buildTempoAutomation(false, 0, tempo.bpm, 2);
+  if (tempo.text) automation.text = tempo.text;
+  score.masterBars[tempo.bar - 1].tempoAutomations.push(automation);
 }
 const master = model.master || {};
+let directionCount = 0;
+for (const item of master.directions || []) {
+  const direction = M.Direction[item.direction];
+  if (direction === undefined) throw new Error(`Unknown direction "${item.direction}" at bar ${item.bar}`);
+  score.masterBars[item.bar - 1].addDirection(direction);
+  directionCount++;
+}
 for (const barNumber of master.repeatStart || []) score.masterBars[barNumber - 1].isRepeatStart = true;
 for (const item of master.repeatEnd || []) score.masterBars[item.bar - 1].repeatCount = item.count ?? 2;
 for (const item of master.alternateEndings || []) score.masterBars[item.bar - 1].alternateEndings = item.value;
@@ -343,6 +387,7 @@ fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
 fs.writeFileSync(out, bytes);
 console.log(JSON.stringify({ output: out, bytes: bytes.length, bars: model.bars.length,
   notes: noteRefs.size ? [...noteRefs.values()].reduce((sum, refs) => sum + refs.length, 0) : 0,
-  ties: tieCount, pedalMarkers: pedalCount, stavesTuned: piano.tuned, respelled: spelled.respelled,
-  arpeggioDirectionsUnknown, rsePatched: rse.patched }));
+  ties: tieCount, slurs: slurCount, slursSkipped, directions: directionCount, pedalMarkers: pedalCount,
+  stavesTuned: piano.tuned, respelled: spelled.respelled, arpeggioDirectionsUnknown, rsePatched: rse.patched }));
 if (arpeggioDirectionsUnknown) console.warn(`WARN: ${arpeggioDirectionsUnknown} arpeggio directions default to up; review in the source and Guitar Pro`);
+if (slursSkipped) console.warn(`WARN: ${slursSkipped} slur(s) without resolved endpoints were not written (${JSON.stringify((model.slurs || []).filter(s => !(s.from_bar && s.to_bar)).slice(0, 4))})`);

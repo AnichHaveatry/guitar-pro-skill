@@ -478,130 +478,186 @@ def resolve_pitches(page_records, page_data, rulebook, warnings):
             if atom["op"] == "B*" and atom["nc"] == 2 and len(atom["pts"]) >= 4:
                 pts = atom["pts"]
                 arcs.append({"page": page["number"], "atom": atom["index"], "x0": atom["nx"], "x1": atom["xx"],
-                             "ye": pts[0][1], "above": pts[1][1] < pts[0][1]})
+                             "ye": pts[0][1], "ye1": pts[3][1] if len(pts) > 3 else pts[0][1],
+                             "above": pts[1][1] < pts[0][1]})
     return resolved, arcs
 
 
 def resolve_ties(bars, arcs, page_data=None):
-    # Arc endpoints sit just above/below the head band; a large tie between staves can leave a gap,
-    # and a tie that follows augmentation dots starts right of the head. Match both ends against the
-    # head band first, then fall back to a same-pitch pair within reach. An arc that ends at a
-    # system edge continues at the next system's bar, so outgoing/incoming half-arcs are resolved
-    # through the next/previous bar.
+    # A tie joins two consecutive events of one staff with the same pitch; every other arc is a slur,
+    # even when both ends share a pitch (a phrase slur that starts and ends on the same note).
+    # Slur tips of long phrases float above/below the staff instead of touching the notehead, so an
+    # endpoint that misses the tight head band is matched by x to the top note (arc above) or bottom
+    # note (arc below) of the stack there. A slur broken by a system break arrives as two half-arcs:
+    # outgoing at the right system edge and incoming at the next system's music start; pair them.
     ordered = sorted(bars, key=lambda b: b["no"])
-    notes = []
+    notes, timelines = [], {}
     for bar in ordered:
         for staff, events in bar["staff"].items():
-            for event in events:
+            timeline = timelines.setdefault(staff, [])
+            for event_index, event in enumerate(events):
                 if event["kind"] != "note":
+                    timeline.append(None)
                     continue
+                midis = frozenset(n["midi"] for n in event["notes"])
+                timeline.append((bar["no"], event_index, midis))
                 for note in event["notes"]:
-                    notes.append({"page": bar["page"], "sys": bar["sys"], "bar": bar["no"], "staff": staff, "note": note})
+                    notes.append({"page": bar["page"], "sys": bar["sys"], "bar": bar["no"], "staff": staff,
+                                  "event": event_index, "seq": len(timeline) - 1, "note": note})
     pages = {page["number"]: page for page in (page_data or [])}
 
     def space_of(page_number):
         systems = pages.get(page_number, {}).get("systems", [])
         return staff_space_for_page([s for sys in systems for s in (sys["top"], sys["bot"])]) if systems else 25.0
 
-    def match_side(page_number, x, ye, slack):
-        space = space_of(page_number)
+    def match_band(page_number, x, ye, slack, space, sys_index=None):
         best = None
         for entry in notes:
-            if entry["page"] != page_number:
+            if entry["page"] != page_number or (sys_index is not None and entry["sys"] != sys_index):
                 continue
             note = entry["note"]
             dx = abs(note["cx"] - x)
             if dx > 1.5 * space or not (note["hy0"] - slack * space <= ye <= note["hy1"] + slack * space):
                 continue
             inside = 0.0 if note["hy0"] <= ye <= note["hy1"] else min(abs(ye - note["hy0"]), abs(ye - note["hy1"]))
-            cost = dx + 1.5 * inside
+            # Pretend a notehead is a horizontal band: a vertical miss inside the slack is worse than
+            # a few pixels of horizontal offset (overlapping chord bands otherwise steal tie arcs).
+            cost = dx + 4.0 * inside
             if best is None or cost < best[0]:
                 best = (cost, entry)
         return best[1] if best else None
 
-    ties, slurs, unresolved = [], [], []
-    seen_arc, seen_tie = set(), set()
+    def match_x(page_number, x, ye, space, above, staff_hint=None, sys_index=None):
+        # Slur tips sit above (over-slur) or below (under-slur) the notehead, within the same system.
+        def side_ok(entry):
+            dy = entry["note"]["cy"] - ye
+            return 0 <= dy <= 4.0 * space if above else 0 >= dy >= -4.0 * space
+        near = [e for e in notes if e["page"] == page_number and abs(e["note"]["cx"] - x) <= 1.2 * space
+                and (staff_hint is None or e["staff"] == staff_hint)
+                and (sys_index is None or e["sys"] == sys_index) and side_ok(e)]
+        if not near:
+            return None
+        dx = min(abs(e["note"]["cx"] - x) for e in near)
+        stack = [e for e in near if abs(e["note"]["cx"] - x) <= dx + 0.15 * space]
+        return (min if above else max)(stack, key=lambda e: e["note"]["cy"])
+
+    def endpoint(page_number, x, ye, space, above, staff_hint=None, sys_index=None):
+        for slack in (0.5, 1.05):
+            hit = match_band(page_number, x, ye, slack, space, sys_index)
+            if hit is not None:
+                return hit
+        return match_x(page_number, x, ye, space, above, staff_hint, sys_index)
+
+    def system_index(page_number, ye, space):
+        systems = pages.get(page_number, {}).get("systems", [])
+        return next((i for i, system in enumerate(systems)
+                     if system["top"]["top"] - 7 * space < ye < system["bot"]["bot"] + 7 * space), None)
+
+    def next_system(key):
+        page_number, si = key
+        systems = pages.get(page_number, {}).get("systems", [])
+        if si + 1 < len(systems):
+            return (page_number, si + 1)
+        return (page_number + 1, 0) if pages.get(page_number + 1, {}).get("systems") else None
+
+    def consecutive(left, right):
+        # No rest or same-pitch note between the two heads on that staff. Other voices of a merged
+        # staff list may sit between them without breaking the tie.
+        if left["staff"] != right["staff"] or right["seq"] <= left["seq"]:
+            return False
+        timeline = timelines[left["staff"]]
+        midi = left["note"]["midi"]
+        for k in range(left["seq"] + 1, right["seq"]):
+            if timeline[k] is None or midi in timeline[k][2]:
+                return False
+        return True
+
+    def slur_entry(pg, x0, x1, left, right):
+        return {"page": pg, "x0": round(x0, 2), "x1": round(x1, 2),
+                "from_bar": left["bar"] if left else None, "to_bar": right["bar"] if right else None,
+                "from_staff": left["staff"] if left else None, "to_staff": right["staff"] if right else None,
+                "from_midi": left["note"]["midi"] if left else None, "to_midi": right["note"]["midi"] if right else None,
+                "from_x": round(left["note"]["cx"], 2) if left else None,
+                "to_x": round(right["note"]["cx"], 2) if right else None}
+
+    tie_pairs, slur_items, pending_out, pending_in, unresolved = [], [], [], [], []
+    seen_arc = set()
     for arc in sorted(arcs, key=lambda a: (a["page"], round(a["x0"]), round(a["x1"]), round(a["ye"]))):
         key = (arc["page"], round(arc["x0"]), round(arc["x1"]), round(arc["ye"]))
         if key in seen_arc:
             continue
         seen_arc.add(key)
-        pg, x0, x1, ye = arc["page"], arc["x0"], arc["x1"], arc["ye"]
+        pg, x0, x1, ye, above = arc["page"], arc["x0"], arc["x1"], arc["ye"], arc["above"]
+        ye_left, ye_right = ye, arc.get("ye1", ye)
         space = space_of(pg)
-        left, right = match_side(pg, x0, ye, 0.5), match_side(pg, x1, ye, 0.5)
-        if left is None:
-            left = match_side(pg, x0, ye, 1.05)
-        if right is None:
-            right = match_side(pg, x1, ye, 1.05)
-        if left is None or right is None or left["note"]["midi"] != right["note"]["midi"] or left["staff"] != right["staff"]:
-            best = None
-            for n_left in notes:
-                if n_left["page"] != pg or abs(n_left["note"]["cx"] - x0) > 2.1 * space:
-                    continue
-                if not (n_left["note"]["hy0"] - 1.1 * space <= ye <= n_left["note"]["hy1"] + 1.1 * space):
-                    continue
-                for n_right in notes:
-                    if (n_right["page"] != pg or n_right["staff"] != n_left["staff"] or n_right["note"]["midi"] != n_left["note"]["midi"]
-                            or abs(n_right["note"]["cx"] - x1) > 2.1 * space):
-                        continue
-                    if not (n_right["note"]["hy0"] - 1.1 * space <= ye <= n_right["note"]["hy1"] + 1.1 * space):
-                        continue
-                    cost = abs(n_left["note"]["cx"] - x0) + abs(n_right["note"]["cx"] - x1)
-                    if best is None or cost < best[0]:
-                        best = (cost, n_left, n_right)
-            if best and not (left and right and left["note"]["midi"] == right["note"]["midi"] and left["staff"] == right["staff"]):
-                left, right = best[1], best[2]
-        if left and right:
-            if left["note"]["midi"] == right["note"]["midi"] and left["staff"] == right["staff"]:
-                ties.append((left, right))
-            else:
-                slurs.append({"page": pg, "x0": round(x0, 2), "x1": round(x1, 2),
-                              "from_bar": left["bar"], "to_bar": right["bar"],
-                              "from_midi": left["note"]["midi"], "to_midi": right["note"]["midi"]})
-            continue
         systems = pages.get(pg, {}).get("systems", [])
-        sys_index = next((i for i, system in enumerate(systems)
-                          if system["top"]["top"] - 7 * space < ye < system["bot"]["bot"] + 7 * space), None)
-        if sys_index is None:
+        si = system_index(pg, (ye_left + ye_right) / 2, space)
+        left = endpoint(pg, x0, ye_left, space, above, sys_index=si)
+        right = endpoint(pg, x1, ye_right, space, above, left["staff"] if left else None, si)
+        if left is None and right is not None:
+            left = endpoint(pg, x0, ye_left, space, above, right["staff"], si)
+        if left is not None and right is not None:
+            if left["staff"] == right["staff"] and left["note"]["midi"] == right["note"]["midi"] and consecutive(left, right):
+                tie_pairs.append((left, right))
+            else:
+                slur_items.append((pg, x0, x1, left, right))
+        elif left is not None and si is not None and x1 >= systems[si]["top"]["x1"] - 2.0 * space:
+            pending_out.append({"arc": arc, "note": left, "sys": (pg, si)})
+        elif right is not None and si is not None and x0 <= systems[si]["top"]["x0"] + 9.0 * space:
+            pending_in.append({"arc": arc, "note": right, "sys": (pg, si)})
+        elif left is not None or right is not None:
+            slur_items.append((pg, x0, x1, left, right))
+        elif si is None:
             unresolved.append({"page": pg, "x0": round(x0, 2), "x1": round(x1, 2), "reason": "arc outside any system"})
-            continue
-        sys_x0, sys_x1 = systems[sys_index]["top"]["x0"], systems[sys_index]["top"]["x1"]
-        if left and not right and x1 >= sys_x1 - 2.0 * space:
-            next_bar = next((b for b in ordered if b["no"] > left["bar"]
-                             and (b["page"] != pg or b["sys"] > left["sys"])), None)
-            dest = None
-            if next_bar is not None:
-                for event in next_bar["staff"][left["staff"]]:
-                    match = next((n for n in event.get("notes", []) if n["midi"] == left["note"]["midi"]), None) if event["kind"] == "note" else None
-                    if match:
-                        dest = {"page": next_bar["page"], "sys": next_bar["sys"], "bar": next_bar["no"],
-                                "staff": left["staff"], "note": match}
-                        break
-            if dest:
-                ties.append((left, dest))
-            else:
-                unresolved.append({"page": pg, "x0": round(x0, 2), "x1": round(x1, 2),
-                                   "reason": f"outgoing arc from bar {left['bar']} has no same-pitch destination"})
-        elif right and not left and x0 <= sys_x0 + 9.0 * space:
-            prev_bar = next((b for b in ordered if b["no"] == right["bar"] - 1), None)
-            source = None
-            if prev_bar is not None and prev_bar["page"] == right["page"]:
-                for event in reversed(prev_bar["staff"][right["staff"]]):
-                    match = next((n for n in event.get("notes", []) if n["midi"] == right["note"]["midi"]), None) if event["kind"] == "note" else None
-                    if match:
-                        source = {"page": prev_bar["page"], "sys": prev_bar["sys"], "bar": prev_bar["no"],
-                                  "staff": right["staff"], "note": match}
-                        break
-            if source:
-                ties.append((source, right))
-            else:
-                unresolved.append({"page": pg, "x0": round(x0, 2), "x1": round(x1, 2),
-                                   "reason": f"incoming arc into bar {right['bar']} has no same-pitch source"})
         else:
-            slurs.append({"page": pg, "x0": round(x0, 2), "x1": round(x1, 2),
-                          "from_bar": left["bar"] if left else None, "to_bar": right["bar"] if right else None})
-    resolved_ties = []
-    for left, right in sorted(ties, key=lambda pair: (pair[0]["bar"], pair[0]["note"]["cx"])):
+            unresolved.append({"page": pg, "x0": round(x0, 2), "x1": round(x1, 2), "reason": "no note at either arc end"})
+
+    for out in pending_out:
+        want = next_system(out["sys"])
+        partner = next((inn for inn in pending_in if "paired" not in inn and inn["sys"] == want), None)
+        left = out["note"]
+        if partner is not None:
+            partner["paired"] = True
+            right = partner["note"]
+            if left["staff"] == right["staff"] and left["note"]["midi"] == right["note"]["midi"] and consecutive(left, right):
+                tie_pairs.append((left, right))
+            else:
+                slur_items.append((out["arc"]["page"], out["arc"]["x0"], partner["arc"]["x1"], left, right))
+            continue
+        next_bar = next((b for b in ordered if b["no"] > left["bar"]
+                         and (b["page"] != left["page"] or b["sys"] > left["sys"])), None)
+        dest = None
+        if next_bar is not None:
+            for event in next_bar["staff"][left["staff"]]:
+                match = next((n for n in event.get("notes", []) if n["midi"] == left["note"]["midi"]), None) if event["kind"] == "note" else None
+                if match:
+                    dest = {"page": next_bar["page"], "bar": next_bar["no"], "staff": left["staff"], "note": match}
+                    break
+        if dest is not None:
+            tie_pairs.append((left, dest))
+        else:
+            unresolved.append({"page": out["arc"]["page"], "x0": round(out["arc"]["x0"], 2), "x1": round(out["arc"]["x1"], 2),
+                               "reason": f"outgoing arc from bar {left['bar']} has no same-pitch continuation"})
+    for inn in pending_in:
+        if "paired" in inn:
+            continue
+        right = inn["note"]
+        prev_bar = next((b for b in ordered if b["no"] == right["bar"] - 1), None)
+        source = None
+        if prev_bar is not None and prev_bar["page"] == right["page"]:
+            for event in reversed(prev_bar["staff"][right["staff"]]):
+                match = next((n for n in event.get("notes", []) if n["midi"] == right["note"]["midi"]), None) if event["kind"] == "note" else None
+                if match:
+                    source = {"page": prev_bar["page"], "bar": prev_bar["no"], "staff": right["staff"], "note": match}
+                    break
+        if source is not None:
+            tie_pairs.append((source, right))
+        else:
+            unresolved.append({"page": inn["arc"]["page"], "x0": round(inn["arc"]["x0"], 2), "x1": round(inn["arc"]["x1"], 2),
+                               "reason": f"incoming arc into bar {right['bar']} has no same-pitch source"})
+
+    resolved_ties, slurs, seen_tie, seen_slur = [], [], set(), set()
+    for left, right in sorted(tie_pairs, key=lambda pair: (pair[0]["bar"], pair[0]["note"]["cx"])):
         if left["bar"] == right["bar"] and abs(left["note"]["cx"] - right["note"]["cx"]) < 1:
             continue
         tie_key = (left["bar"], left["staff"], left["note"]["midi"], round(left["note"]["cx"], 1),
@@ -613,6 +669,14 @@ def resolve_ties(bars, arcs, page_data=None):
                                        "midi": left["note"]["midi"], "x": left["note"]["cx"]},
                               "to": {"bar": right["bar"], "staff": right["staff"],
                                      "midi": right["note"]["midi"], "x": right["note"]["cx"]}})
+    for pg, x0, x1, left, right in sorted(slur_items, key=lambda s: (s[0], round(s[1], 1), round(s[2], 1))):
+        entry = slur_entry(pg, x0, x1, left, right)
+        slur_key = (entry["page"], round(entry["x0"], 1), round(entry["x1"], 1), entry["from_bar"],
+                    entry["from_midi"], entry["to_bar"], entry["to_midi"])
+        if slur_key in seen_slur:
+            continue
+        seen_slur.add(slur_key)
+        slurs.append(entry)
     return resolved_ties, slurs, unresolved
 
 

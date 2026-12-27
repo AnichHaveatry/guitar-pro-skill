@@ -1452,6 +1452,14 @@ def _extract_text_marks(model, ctx, warnings):
 # ties / slurs, and the extraction driver
 # ---------------------------------------------------------------------------------------------
 
+def _slur_entry(page_number, x0, x1, left, right):
+    return {"page": page_number, "x0": round(x0, 1), "x1": round(x1, 1),
+            "from_bar": left["bar"], "to_bar": right["bar"],
+            "from_staff": left["staff"], "to_staff": right["staff"],
+            "from_midi": left["midi"], "to_midi": right["midi"],
+            "from_x": round(left["cx"], 2), "to_x": round(right["cx"], 2)}
+
+
 def _resolve_curves(model, ctx, warnings):
     heads_by = defaultdict(list)
     bars_by_no = {bar["no"]: bar for bar in model["bars"]}
@@ -1526,8 +1534,7 @@ def _resolve_curves(model, ctx, warnings):
                 if (left["bar"], left["event"]) == (right["bar"], right["event"]):
                     continue
                 if intervening_same_midi(left, right):
-                    slurs.append({"page": sy["pno"], "x0": round(sx, 1), "x1": round(ex, 1),
-                                  "from_bar": left["bar"], "to_bar": right["bar"]})
+                    slurs.append(_slur_entry(sy["pno"], sx, ex, left, right))
                     continue
                 tk = (left["bar"], left["staff"], left["event"], right["bar"], right["event"], left["midi"])
                 if tk in seen_ties:
@@ -1536,8 +1543,7 @@ def _resolve_curves(model, ctx, warnings):
                 ties.append({"from": {"bar": left["bar"], "staff": left["staff"], "midi": left["midi"], "x": left["cx"]},
                              "to": {"bar": right["bar"], "staff": right["staff"], "midi": right["midi"], "x": right["cx"]}})
             elif left is not None and right is not None:
-                slurs.append({"page": sy["pno"], "x0": round(sx, 1), "x1": round(ex, 1),
-                              "from_bar": left["bar"], "to_bar": right["bar"]})
+                slurs.append(_slur_entry(sy["pno"], sx, ex, left, right))
             else:
                 unresolved.append({"page": sy["pno"], "x0": round(sx, 1), "x1": round(ex, 1),
                                    "left": left is not None, "right": right is not None})

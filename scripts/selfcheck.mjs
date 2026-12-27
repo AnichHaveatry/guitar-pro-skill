@@ -60,6 +60,10 @@ step('PDF multi-voice model → GP → independent audit', () => {
   node('scripts/gp_from_pdf_model.mjs', [model, '-o', out]);
   const verify = node('scripts/gp_verify.mjs', [out]).trim().split('\n')[0];
   const audit = python('scripts/pdf_gp_audit.py', [out, model]).trim().split('\n')[0];
+  const gpif = readGpContainer(fs.readFileSync(out)).gpifXml;
+  for (const tag of ['<Legato origin="true"', '<Directions><Target>', '<Text>Allegretto</Text>']) {
+    if (!gpif.includes(tag)) throw new Error(`multi-voice PDF example GPIF is missing ${tag}`);
+  }
   return `${verify}; ${audit}`;
 });
 

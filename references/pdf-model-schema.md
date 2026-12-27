@@ -19,7 +19,8 @@ other layouts need another builder.
 | `master` | Optional repeat/double-bar/ending/fermata annotations for the builder |
 | `warnings` | Human-review items; warnings do not silently become facts |
 | `proposals` | Unclassified glyph clusters; these are not score events |
-| `slurs`, `text_marks`, `unsupported_marks` | Optional, informational (see Marks); the builder ignores them |
+| `slurs` | Resolved phrase curves; the builder writes them as GPIF legato chains and the audit compares them (see Marks) |
+| `text_marks`, `unsupported_marks` | Optional, informational (see Marks); the builder ignores them |
 
 `meta` holds the score-info fields of the Guitar Pro information dialog: `title`, `subTitle`, `artist`,
 `album`, `words` (lyricist), `music` (composer), `copyright`, `tab` (tabber), `instructions`,
@@ -106,22 +107,42 @@ rest; prove it against the source.
   keeps one automation per position and cannot re-press there, while every note between the two
   spans stays covered. To keep an audible re-press, write `up` at `ratio − 0.001` and `down` at the
   beat ratio: alphaTab drops one marker when an `up` and a `down` share a ratio.
-- `tempo`: `{bar, bpm}`. If absent, the builder uses 120 with a warning; prefer an explicit value.
+- `tempo`: `{bar, bpm}`, optional `text` for printed tempo words (written as the tempo automation
+  `<Text>`, e.g. `Andante rusticana`). If absent, the builder uses 120 with a warning; prefer an
+  explicit value.
 - `master`: optional `repeatStart: [bar]`, `repeatEnd: [{bar, count}]`,
-  `alternateEndings: [{bar, value}]`, `doubleBars: [bar]`, and
-  `fermatas: [{bar, type, offset}]` where `type` is `Short`/`Medium`/`Long` and `offset` is the tick
-  from the start of the bar to the event carrying the fermata (quarter = 960). What is filled
-  automatically depends on the extractor: the SMuFL text-layer path detects repeat start/end,
-  endings, section double barlines and fermatas; the fontless-vector path detects section double
-  barlines only (first stroke position at the bar's right edge); the Audiveris MusicXML converter
-  fills repeat start/end, double bars and fermatas and drops ending brackets unless asked to keep
-  them. Spot-check against the source when they matter. Note `repeatStart` is the bar that carries
-  the repeat sign at its left, `doubleBars` the bar whose right barline is the double line.
+  `alternateEndings: [{bar, value}]`, `doubleBars: [bar]`,
+  `fermatas: [{bar, type, offset}]` (where `type` is `Short`/`Medium`/`Long` and `offset` is the tick
+  from the start of the bar to the event carrying the fermata, quarter = 960), and
+  `directions: [{bar, direction}]` for jumps and navigation markers. `direction` is an alphaTab
+  `model.Direction` name: markers `TargetSegno`, `TargetSegnoSegno`, `TargetCoda`, `TargetDoubleCoda`,
+  `TargetFine`; jumps `JumpDaCapo`, `JumpDaCapoAlCoda`, `JumpDaCapoAlFine`, `JumpDaCapoAlDoubleCoda`,
+  `JumpDalSegno`, `JumpDalSegnoAlCoda`, `JumpDalSegnoAlFine`, `JumpDalSegnoAlDoubleCoda`,
+  `JumpDalSegnoSegno`, `JumpDalSegnoSegnoAlCoda`, `JumpDalSegnoSegnoAlFine`, `JumpDaCoda`,
+  `JumpDaDoubleCoda`. The GPIF `<Jump>` text drops alphaTab's `l` (`JumpDalSegno` → `DaSegno`,
+  `JumpDalSegnoAlCoda` → `DaSegnoAlCoda`) while `JumpDaCoda` stays `DaCoda`; the audit applies the
+  same mapping and accepts only `Target*`/`JumpDa*`. Encode navigation the way alphaTab plays it:
+  `D.S. al Coda` at bar N is `JumpDalSegnoAlCoda` at N, `TargetSegno` at the segno bar, `TargetCoda`
+  at the coda bar, and `JumpDaCoda` at the bar holding `To Coda` (the play-until point).
+  What is filled automatically depends on the extractor: the SMuFL text-layer path detects repeat
+  start/end, endings, section double barlines and fermatas; the fontless-vector path detects section
+  double barlines only (first stroke position at the bar's right edge); the Audiveris MusicXML
+  converter fills repeat start/end, double bars and fermatas and drops ending brackets unless asked to
+  keep them. Neither automatic path fills `directions` — review spot-checks against the source.
+  Note `repeatStart` is the bar that carries the repeat sign at its left, `doubleBars` the bar whose
+  right barline is the double line.
 - `text_marks` (informational): `{kind, text, bar, page, x, y}` with `kind` such as `rehearsal`,
   `expression`, `jump` (D.S./D.C./Fine/To Coda), `segno`, `coda`. Not written to GP.
-- `slurs` (informational): `{page, x0, x1, from_bar, to_bar}` plus optional `from_midi`/`to_midi`;
-  any endpoint may be null when unmatched. Not written to GP or compared by the audit; ties are the
-  only curves in `ties`.
+- `slurs`: `{page, x0, x1, from_bar, to_bar, from_staff, to_staff, from_midi, to_midi, from_x, to_x}`;
+  any field may be null when that endpoint was not resolved. The builder writes each slur as a GPIF
+  legato chain: it finds the source and destination events by bar + staff + written midi + `from_x`/
+  `to_x` (±2 px) and requires both in one staff voice, then sets `isLegatoOrigin = true` on every beat
+  of that voice from the source beat up to (not including) the destination beat (the exporter writes
+  `<Legato origin="true"/>` there and `origin="false" destination="true"` on the destination beat).
+  Unresolved slurs are skipped with a warning (`slursSkipped`); endpoints not found in one voice or
+  not in order throw. Two slurs that meet on one beat form one continuous chain in Guitar Pro, so the
+  audit compares the set of origin beats per (staff, voice) derived from the model's `slurs`, not the
+  slur count; slurs that do not share a beat keep their separate `<Legato origin="true"/>` runs.
 - `unresolved_arcs` (informational): `{page, x0, x1, reason}` for curves that could not be tied or
   called a slur.
 - `unsupported_marks`: recognized source marks with no builder field — `{kind, detail, ...}` such as

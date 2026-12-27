@@ -109,8 +109,20 @@ def audit(gp_path, model):
                 for index, _ in enumerate(events):
                     current = dynamic_at.get((bar["no"], staff, voice_index, index), current)
                     expected_dynamics[(bar["no"], staff, voice_index, index)] = current
+    direction_expected = defaultdict(list)
+    for item in (model.get("master") or {}).get("directions") or []:
+        name = item["direction"]
+        if name.startswith("Target"):
+            direction_expected[item["bar"]].append(("Target", name[len("Target"):]))
+        elif name.startswith("JumpDa"):
+            # alphaTab model names use "DalSegno"; the GPIF <Jump> text drops the "l" ("DaSegno"...).
+            rest = name[len("JumpDa"):]
+            direction_expected[item["bar"]].append(("Jump", "Da" + (rest[1:] if rest.startswith("lS") else rest)))
+        else:
+            errors.append(f"unknown master direction {name} at bar {item['bar']}")
     stats = defaultdict(int)
     actual_ties = []
+    legato_seq = {}
     if len(masterbars) != len(model["bars"]):
         errors.append(f"master bar count {len(masterbars)} != model {len(model['bars'])}")
     for index, expected_bar in enumerate(model["bars"]):
@@ -139,6 +151,10 @@ def audit(gp_path, model):
                                    if f["bar"] == expected_bar["no"])
         if sorted(actual_fermatas) != expected_fermatas:
             errors.append(f"bar {expected_bar['no']}: fermatas {sorted(actual_fermatas)} != {expected_fermatas}")
+        actual_directions = [(d.tag, (d.text or "").strip()) for d in masterbar.findall("Directions/*")]
+        if sorted(actual_directions) != sorted(direction_expected.get(expected_bar["no"], [])):
+            errors.append(f"bar {expected_bar['no']}: directions {sorted(actual_directions)} != "
+                          f"{sorted(direction_expected.get(expected_bar['no'], []))}")
         bar_ids = text(masterbar, "Bars", "").split()
         if len(bar_ids) != 2:
             errors.append(f"bar {expected_bar['no']}: expected two staff bars, got {bar_ids}")
@@ -164,6 +180,10 @@ def audit(gp_path, model):
                     errors.append(f"{vlabel}: empty voice")
                     continue
                 actual_beats = [beats[bid] for bid in text(voices[vid], "Beats", "").split()]
+                for event_index, beat in enumerate(actual_beats):
+                    legato = beat.find("Legato")
+                    legato_seq.setdefault((staff, voice_index), []).append(
+                        (expected_bar["no"], event_index, legato is not None and legato.get("origin") == "true"))
 
                 if len(actual_beats) != len(expected_events):
                     errors.append(f"{vlabel}: beat count {len(actual_beats)} != {len(expected_events)}")
@@ -273,6 +293,72 @@ def audit(gp_path, model):
         extra = sorted((Counter(actual_ties) - Counter(expected_ties)).elements())
         errors.append(f"tie flags differ: actual {len(actual_ties)}, expected {len(expected_ties)}; "
                       f"missing {missing[:4]}, extra {extra[:4]}")
+    # Slurs are GPIF <Legato origin="true"/> chains: every beat from the source up to (not including)
+    # the destination carries origin="true". Two slurs that meet on one beat (one ends there, the
+    # next starts there) form one continuous chain in Guitar Pro, so compare origin beats as a set.
+    expected_origin = set()
+    for slur in model.get("slurs", []):
+        if not all(slur.get(k) is not None for k in ("from_bar", "to_bar", "from_staff", "to_staff",
+                                                     "from_midi", "to_midi", "from_x", "to_x")):
+            warnings.append(f"slur without resolved endpoints not compared: {slur}")
+            continue
+        ends = []
+        for side in ("from", "to"):
+            bar_no, staff = slur[f"{side}_bar"], slur[f"{side}_staff"]
+            midi, x = slur[f"{side}_midi"], slur[f"{side}_x"]
+            found = None
+            for voice_index, events in enumerate(staff_voices(model["bars"][bar_no - 1], staff)):
+                for event_index, event in enumerate(events):
+                    if event["kind"] == "note" and any(n["midi"] == midi and abs(n.get("cx", x) - x) < 2
+                                                       for n in event["notes"]):
+                        found = (staff, voice_index, bar_no, event_index)
+                        break
+                if found:
+                    break
+            if found is None:
+                errors.append(f"slur endpoint not found in model: {slur}")
+            ends.append(found)
+        if not all(ends):
+            continue
+        (staff, voice_index, from_bar, from_event), (to_staff, to_voice, to_bar, to_event) = ends
+        if staff != to_staff or voice_index != to_voice:
+            errors.append(f"slur endpoints on different staff voices: {slur}")
+            continue
+        seq = []
+        for bar in model["bars"]:
+            if not from_bar <= bar["no"] <= to_bar:
+                continue
+            voices_bar = staff_voices(bar, staff)
+            events = voices_bar[voice_index] if voice_index < len(voices_bar) else [None]  # padded rest
+            seq.extend((bar["no"], event_index) for event_index in range(len(events)))
+        if (from_bar, from_event) not in seq or (to_bar, to_event) not in seq:
+            errors.append(f"slur beat range not found in model: {slur}")
+            continue
+        first, last = seq.index((from_bar, from_event)), seq.index((to_bar, to_event))
+        if last <= first:
+            errors.append(f"slur destination is not after its source: {slur}")
+            continue
+        expected_origin.update((staff, voice_index, b, e) for b, e in seq[first:last])
+    actual_origin = {(staff, voice_index, b, e) for (staff, voice_index), seq in legato_seq.items()
+                     for b, e, origin in seq if origin}
+    actual_slurs = []
+    for (staff, voice_index), seq in legato_seq.items():
+        k = 0
+        while k < len(seq):
+            if seq[k][2] and (k == 0 or not seq[k - 1][2]):
+                j = k
+                while j + 1 < len(seq) and seq[j + 1][2]:
+                    j += 1
+                if j + 1 < len(seq):
+                    actual_slurs.append((staff, voice_index, seq[k][0], seq[k][1], seq[j + 1][0], seq[j + 1][1]))
+                k = j + 1
+            else:
+                k += 1
+    if actual_origin != expected_origin:
+        missing = sorted(expected_origin - actual_origin)
+        extra = sorted(actual_origin - expected_origin)
+        errors.append(f"slur legato beats differ: actual {len(actual_origin)}, expected {len(expected_origin)}; "
+                      f"missing {missing[:4]}, extra {extra[:4]}")
     actual_pedals = []
     for automation in root.findall("./Tracks/Track/Automations/Automation"):
         if text(automation, "Type") == "SustainPedal":
@@ -285,8 +371,9 @@ def audit(gp_path, model):
         for actual, expected in zip(sorted(actual_pedals, key=key), sorted(expected_pedals, key=key)):
             if actual[0] != expected[0] or abs(actual[1] - expected[1]) > 0.002 or actual[2] != expected[2]:
                 errors.append(f"pedal mismatch {actual} != {expected}")
-    actual_tempos = [(int(text(a, "Bar")), text(a, "Value")) for a in root.findall("./MasterTrack/Automations/Automation") if text(a, "Type") == "Tempo"]
-    expected_tempos = list(model.get("tempo") or [])
+    actual_tempos = [(int(text(a, "Bar")), text(a, "Value"), text(a, "Text", "") or "")
+                     for a in root.findall("./MasterTrack/Automations/Automation") if text(a, "Type") == "Tempo"]
+    expected_tempos = [dict(t) for t in (model.get("tempo") or [])]
     if not any(t["bar"] == 1 for t in expected_tempos):
         expected_tempos.insert(0, {"bar": 1, "bpm": 120})  # builder inserts an initial 120 when none is printed at bar 1
     if len(actual_tempos) != len(expected_tempos):
@@ -295,10 +382,14 @@ def audit(gp_path, model):
         for actual, expected in zip(sorted(actual_tempos), sorted(expected_tempos, key=lambda t: t["bar"])):
             if actual[0] != expected["bar"] - 1 or not actual[1].startswith(str(expected["bpm"])):
                 errors.append(f"tempo mismatch {actual} != {expected}")
+            elif actual[2] != (expected.get("text") or ""):
+                errors.append(f"tempo text mismatch at bar {expected['bar']}: {actual[2]!r} != {expected.get('text') or ''!r}")
     if not any(el.text == "RSE" for el in root.findall(".//AudioEngineState")):
         errors.append("No RSE AudioEngineState; GP 8 piano playback patch missing")
     return {"pass": not errors, "errors": errors, "warnings": warnings, "stats": dict(stats),
-            "ties": len(actual_ties), "pedal_markers": len(actual_pedals), "tempo_marks": len(actual_tempos)}
+            "ties": len(actual_ties), "slurs": len(actual_slurs), "pedal_markers": len(actual_pedals),
+            "tempo_marks": len(actual_tempos),
+            "directions": sum(len(v) for v in direction_expected.values())}
 
 
 def main():

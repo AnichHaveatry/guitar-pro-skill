@@ -38,7 +38,7 @@ Scripts live in `scripts/` (resolve relative to this SKILL.md):
 | `scripts/omr_audiveris.sh <pdf\|png> --out <dir>` | Optional: run an installed Audiveris 5.11+ (`AUDIVERIS_BIN`) as an external process and export a draft `.mxl` |
 | `scripts/omr_mxl_model.py <file.mxl> -o score.json` | Convert an Audiveris MusicXML draft into `guitar-pro-pdf-score/1`; every repair is listed in `warnings` |
 | `scripts/gp_from_pdf_model.mjs <score.json> -o <out.gp>` | Build a two-staff non-stringed GP from `guitar-pro-pdf-score/1`; rejects invalid tick sums |
-| `scripts/pdf_gp_audit.py <file.gp> <score.json>` | Independent GPIF diff for both staves, pitches, marks, ties, pedals, tempo and playback positions |
+| `scripts/pdf_gp_audit.py <file.gp> <score.json>` | Independent GPIF diff for both staves, pitches, marks, ties, slurs, tempo, directions, pedals and playback positions |
 | `scripts/gp_render_pages.mjs <in.gp> [prefix] [width]` | Render every GP page to SVG and, with resvg available, PNG |
 | `scripts/selfcheck.mjs` | Self-check after any toolkit change (IR / piano / PDF model / independent audit) |
 
