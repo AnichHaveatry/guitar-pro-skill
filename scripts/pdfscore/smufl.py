@@ -16,8 +16,8 @@ from __future__ import annotations
 import re
 from collections import Counter, defaultdict
 
-from .model import (DUR_TICKS, FLAT_ORDER, LETTERS, SEMI, SHARP_ORDER, event_ticks,
-                    meter_ticks, validate_model)
+from .model import (DUR_TICKS, FLAT_ORDER, LETTERS, SEMI, SHARP_ORDER, _bar_staff_names,
+                    _staff_event_lists, _iter_staff_voices, event_ticks, meter_ticks, validate_model)
 
 NORMAL_HEAD_SIZE = 19.84
 SMALL_SIZE_LIMIT = 16.0
@@ -371,6 +371,49 @@ def _sys_glyphs(layout, sysd, pad_top=12, pad_bottom=12, pad_x=5):
     lo, hi = top["top"] - pad_top * sp, bot["bot"] + pad_bottom * sp
     xl, xr = top["x0"] - pad_x * sp, top["x1"] + pad_x * sp
     return [g for g in layout["glyphs"] if lo <= g["y"] <= hi and xl <= g["x"] <= xr]
+
+
+def _text_owner_system(by_page, pno, y0, y1, x0, x1):
+    """System that a text/expression mark above or below the staves belongs to."""
+    best = None
+    for sy in by_page.get(pno, []):
+        sysd = sy["sysd"]
+        sp = sysd["space"]
+        if x1 < sysd["x0"] - 4 * sp or x0 > sysd["x1"] + 4 * sp:
+            continue
+        top = sysd["top"]["top"]
+        bot = sysd["bot"]["bot"]
+        if y1 < top:
+            cost = top - y1
+        elif y0 > bot:
+            # Marks below a staff (lyrics, pedal text) lose to the next system's marks above it.
+            cost = y0 - bot + 3.0 * sp
+        else:
+            cost = 0.0
+        if best is None or cost < best[0]:
+            best = (cost, sy)
+    return best[1] if best else None
+
+
+def _below_staff_owner(by_page, pno, y):
+    """System whose bottom staff is the nearest one above y (pedal glyphs/lines sit below it)."""
+    best = None
+    for sy in by_page.get(pno, []):
+        sysd = sy["sysd"]
+        sp = sysd["space"]
+        d = y - sysd["bot"]["bot"]
+        if d < -1.5 * sp or d > 14 * sp:
+            continue
+        cost = d if d >= 0 else -d + 0.5 * sp
+        if best is None or cost < best[0]:
+            best = (cost, sy)
+    if best is not None:
+        return best[1]
+    for sy in by_page.get(pno, []):
+        d = abs(y - sy["sysd"]["bot"]["bot"])
+        if best is None or d < best[0]:
+            best = (d, sy)
+    return best[1] if best else None
 
 
 def _system_events(sysd, layout, sys_glyphs, warnings, page_no):
@@ -790,8 +833,10 @@ def _active_clef(clefs, staff, x, sp, default_kind):
 # ---------------------------------------------------------------------------------------------
 
 def _bar_index_for_x(bars, x, sp):
+    tol = 0.35 * sp
     for i, b in enumerate(bars):
-        if b["x0"] - 0.35 * sp <= x < b["x1"]:
+        right = b["x1"] - tol if i + 1 < len(bars) else b["x1"]
+        if b["x0"] - tol <= x < right:
             return i
     if x < bars[0]["x0"]:
         return 0
@@ -804,16 +849,24 @@ def _event_center_x(event, sp):
     return event["x"] + 0.5 * sp
 
 
+def _staff_voices(bar, staff):
+    voices = (bar.get("voices") or {}).get(staff)
+    if isinstance(voices, list) and voices:
+        return voices
+    return [bar.get("staff", {}).get(staff, [])]
+
+
 def _beat_anchors(bar, staff, sp):
     groups = {}
-    tick = 0
-    for event in bar["staff"][staff]:
-        if event["kind"] == "note" and event.get("notes"):
-            x = min(n["cx"] for n in event["notes"])
-        else:
-            x = event["x"] + 0.52 * sp
-        groups.setdefault(tick, []).append(x)
-        tick += event_ticks(event)
+    for events in _staff_voices(bar, staff):
+        tick = 0
+        for event in events:
+            if event["kind"] == "note" and event.get("notes"):
+                x = min(n["cx"] for n in event["notes"])
+            else:
+                x = event["x"] + 0.52 * sp
+            groups.setdefault(tick, []).append(x)
+            tick += event_ticks(event)
     return [(t, min(groups[t]), max(groups[t])) for t in sorted(groups)]
 
 
@@ -835,8 +888,9 @@ def _tick_up(anchors, x, sp):
     return anchors[group + 1][0] if group + 1 < len(anchors) else None
 
 
-def _event_index_for_x(bar, staff, x, sp, before=0.6):
-    events = bar["staff"][staff]
+def _event_index_for_x(bar, staff, x, sp, before=0.6, voice=0):
+    voices = _staff_voices(bar, staff)
+    events = voices[voice] if voice < len(voices) else []
     for i, event in enumerate(events):
         if event["x"] >= x - before * sp:
             return i
@@ -845,15 +899,16 @@ def _event_index_for_x(bar, staff, x, sp, before=0.6):
 
 def _bar_anchors(bar, sp):
     groups = {}
-    for staff_name in ("treble", "bass"):
-        tick = 0
-        for event in bar["staff"][staff_name]:
-            if event["kind"] == "note" and event.get("notes"):
-                x = min(n["cx"] for n in event["notes"])
-            else:
-                x = event["x"] + 0.52 * sp
-            groups.setdefault(tick, []).append(x)
-            tick += event_ticks(event)
+    for staff_name in _bar_staff_names(bar):
+        for events in _staff_voices(bar, staff_name):
+            tick = 0
+            for event in events:
+                if event["kind"] == "note" and event.get("notes"):
+                    x = min(n["cx"] for n in event["notes"])
+                else:
+                    x = event["x"] + 0.52 * sp
+                groups.setdefault(tick, []).append(x)
+                tick += event_ticks(event)
     return [(t, min(groups[t]), max(groups[t])) for t in sorted(groups)]
 
 
@@ -864,12 +919,17 @@ def _bars_of_system(model, pno, si):
 def _coverage(bars, staff, x0, x1, sp, notes_only=False):
     covered = []
     for bar in bars:
-        for i, event in enumerate(bar["staff"][staff]):
-            if notes_only and event["kind"] != "note":
-                continue
-            cx = _event_center_x(event, sp)
-            if x0 - 0.6 * sp <= cx <= x1 + 0.6 * sp:
-                covered.append({"bar": bar["no"], "event": i})
+        voices = _staff_voices(bar, staff)
+        for vi, events in enumerate(voices):
+            for i, event in enumerate(events):
+                if notes_only and event["kind"] != "note":
+                    continue
+                cx = _event_center_x(event, sp)
+                if x0 - 0.6 * sp <= cx <= x1 + 0.6 * sp:
+                    entry = {"bar": bar["no"], "event": i}
+                    if len(voices) > 1:
+                        entry["voice"] = vi
+                    covered.append(entry)
     return covered
 
 
@@ -911,10 +971,15 @@ def _extract_dynamics(model, ctx, warnings):
             if g["name"] in DYNAMIC_VALUE:
                 staff = "treble" if _mark_staff(sysd, g["y"]) == 0 else "bass"
                 bar = bars[_bar_index_for_x(bars, g["x"], sp)]
-                idx = _event_index_for_x(bar, staff, g["x"], sp)
-                if idx is not None:
-                    out.append({"bar": bar["no"], "staff": staff, "event": idx,
-                                "value": DYNAMIC_VALUE[g["name"]], "x": g["x"]})
+                voices = _staff_voices(bar, staff)
+                for vi in range(len(voices)):
+                    idx = _event_index_for_x(bar, staff, g["x"], sp, voice=vi)
+                    if idx is not None:
+                        entry = {"bar": bar["no"], "staff": staff, "event": idx,
+                                 "value": DYNAMIC_VALUE[g["name"]], "x": g["x"]}
+                        if len(voices) > 1:
+                            entry["voice"] = vi
+                        out.append(entry)
             elif g["name"] in DYNAMIC_UNSUPPORTED:
                 bar = bars[_bar_index_for_x(bars, g["x"], sp)]
                 unsupported.append({"kind": "dynamic", "value": DYNAMIC_UNSUPPORTED[g["name"]],
@@ -1058,50 +1123,38 @@ def _extract_arpeggios(model, ctx, warnings):
             bar = bars[_bar_index_for_x(bars, gx, sp)]
             best = None
             for staff in (0, 1):
-                for i, ev in enumerate(bar["staff"]["treble" if staff == 0 else "bass"]):
-                    if ev["kind"] != "note" or not ev.get("notes"):
-                        continue
-                    ys = [n["cy"] for n in ev["notes"]]
-                    xs = [n["cx"] for n in ev["notes"]]
-                    if max(ys) < gy0 - 1.5 * sp or min(ys) > gy1 + 1.5 * sp:
-                        continue
-                    dx = max(0.0, min(abs(xs[0] - 0.65 * sp - gx), abs(xs[0] + 0.65 * sp - gx)))
-                    if xs[0] - 2.5 * sp <= gx <= xs[-1] + 1.0 * sp:
-                        dx = 0.0
-                    score = dx + 0.3 * abs((min(ys) + max(ys)) / 2 - (gy0 + gy1) / 2)
-                    if dx <= 2.2 * sp and (best is None or score < best[0]):
-                        best = (score, staff, i)
+                staff_name = "treble" if staff == 0 else "bass"
+                for vi, evs in enumerate(_staff_voices(bar, staff_name)):
+                    for i, ev in enumerate(evs):
+                        if ev["kind"] != "note" or not ev.get("notes"):
+                            continue
+                        ys = [n["cy"] for n in ev["notes"]]
+                        xs = [n["cx"] for n in ev["notes"]]
+                        if max(ys) < gy0 - 1.5 * sp or min(ys) > gy1 + 1.5 * sp:
+                            continue
+                        dx = max(0.0, min(abs(xs[0] - 0.65 * sp - gx), abs(xs[0] + 0.65 * sp - gx)))
+                        if xs[0] - 2.5 * sp <= gx <= xs[-1] + 1.0 * sp:
+                            dx = 0.0
+                        score = dx + 0.3 * abs((min(ys) + max(ys)) / 2 - (gy0 + gy1) / 2)
+                        if dx <= 2.2 * sp and (best is None or score < best[0]):
+                            best = (score, staff, i, vi)
             if best is not None:
-                _, staff, idx = best
-                out.append({"bar": bar["no"], "staff": "treble" if staff == 0 else "bass",
-                            "event": idx, "direction": direction, "x": gx})
+                _, staff, idx, vi = best
+                entry = {"bar": bar["no"], "staff": "treble" if staff == 0 else "bass",
+                         "event": idx, "direction": direction, "x": gx}
+                if len(_staff_voices(bar, entry["staff"])) > 1:
+                    entry["voice"] = vi
+                out.append(entry)
             else:
                 warnings.append(f"page {sy['pno'] + 1}: arpeggio at x={gx:.0f}, y={gy0:.0f} has no matching chord")
     return out
 
 
-def _pedal_owner(ctx):
-    # Pedal text sits below the bottom staff of its own system; the wide top pad of the next
-    # system can also capture it. Choose the system whose bottom staff is nearest above the glyph.
-    systems = ctx["systems"]
-    def owner(g):
-        best = None
-        for idx, sy in enumerate(systems):
-            bot_bot = sy["sysd"]["bot"]["bot"]
-            sp = sy["sysd"]["space"]
-            dy = g["y"] - bot_bot
-            cost = dy if dy >= -2.0 * sp else abs(dy) + 1000.0
-            if best is None or cost < best[0]:
-                best = (cost, idx)
-        return best[1]
-    return owner
-
-
 def _extract_pedals(model, ctx, warnings):
     spans = []
     open_span = None
-    pedal_owner = _pedal_owner(ctx)
-    for sys_index, sy in enumerate(ctx["systems"]):
+    by_page = ctx["by_page"]
+    for sy in ctx["systems"]:
         pno, si, sysd, sg, sp = sy["pno"], sy["si"], sy["sysd"], sy["sg"], sy["sysd"]["space"]
         lay = sy["lay"]
         drawings = lay["draw"]
@@ -1109,9 +1162,12 @@ def _extract_pedals(model, ctx, warnings):
         lines = [h for h in drawings["hlines"]
                  if h["dash"] in ("[] 0", "") and 0.4 <= h["w"] <= 0.72 and (h["x1"] - h["x0"]) >= 0.4 * sp
                  and bot["bot"] + 0.6 * sp <= h["y"] <= bot["bot"] + 9 * sp
-                 and sysd["x0"] - 1.5 * sp <= h["x0"] <= sysd["x1"] + 1.5 * sp]
-        glyphs = [g for g in sg if g["name"] in ("keyboardPedalPed", "keyboardPedalUp")
-                  and pedal_owner(g) == sys_index]
+                 and sysd["x0"] - 1.5 * sp <= h["x0"] <= sysd["x1"] + 1.5 * sp
+                 and _below_staff_owner(by_page, pno, h["y"]) is sy]
+        glyphs = [g for g in lay["glyphs"] if g["name"] in ("keyboardPedalPed", "keyboardPedalUp")
+                  and bot["bot"] - 1.5 * sp <= g["y"] <= bot["bot"] + 12 * sp
+                  and sysd["x0"] - 2 * sp <= g["x"] <= sysd["x1"] + 2 * sp
+                  and _below_staff_owner(by_page, pno, g["y"]) is sy]
         events = []
         attached = set()
         for g in glyphs:
@@ -1141,8 +1197,8 @@ def _extract_pedals(model, ctx, warnings):
                     continue
                 if open_span is not None:
                     warnings.append(f"page {pno + 1}: pedal at x={e['x']:.0f} starts before the previous pedal is released")
-                    if open_span["end"] is None:
-                        open_span["end"] = (pno, si, e["x"])
+                    if open_span.get("end") is None:
+                        open_span["end"] = (pno, si, max(0.0, e["x"] - 0.1))
                     open_span["release"] = True
                     open_span = None
                 span = {"start": (pno, si, e["x"]),
@@ -1167,11 +1223,18 @@ def _extract_pedals(model, ctx, warnings):
                         open_span = None
                 else:
                     warnings.append(f"page {pno + 1}: pedal line at x={line['x0']:.0f}..{line['x1']:.0f} has no Ped. text")
-    if open_span is not None:
-        pno, si, _ = open_span["start"]
-        bars = _bars_of_system(model, pno, si)
-        open_span["end"] = (pno, si, bars[-1]["x1"] - 0.5)
-        warnings.append(f"pedal at page {pno + 1} is never released; held to the end of the system")
+    closed_spans = []
+    for span in spans:
+        if span.get("end") is None:
+            pno, si, _ = span["start"]
+            bars = _bars_of_system(model, pno, si)
+            if not bars:
+                warnings.append(f"page {pno + 1}: pedal at x={span['start'][2]:.0f} has no line and no bars; skipped")
+                continue
+            span["end"] = (pno, si, bars[-1]["x1"] - 0.5)
+            warnings.append(f"pedal at page {pno + 1} is never released; held to the end of the system")
+        closed_spans.append(span)
+    spans = closed_spans
     markers = []
 
     def locate(p0, s0, x):
@@ -1180,6 +1243,8 @@ def _extract_pedals(model, ctx, warnings):
         return bars[_bar_index_for_x(bars, x, sp)], sp
 
     for span in spans:
+        if span.get("end") is None:
+            continue
         p0, s0, x0 = span["start"]
         p1, s1, x1 = span["end"]
         b0, sp0 = locate(p0, s0, x0)
@@ -1215,10 +1280,17 @@ def _extract_fermatas(model, ctx, warnings):
                 continue
             staff = "treble" if _event_staff(sysd, g["y"]) == 0 else "bass"
             bar = bars[_bar_index_for_x(bars, g["x"], sp)]
-            events = bar["staff"][staff]
-            if not events:
+            best = None
+            for events in _staff_voices(bar, staff):
+                if not events:
+                    continue
+                for i, ev in enumerate(events):
+                    score = abs(_event_center_x(ev, sp) - g["x"])
+                    if best is None or score < best[0]:
+                        best = (score, events, i)
+            if best is None:
                 continue
-            idx = min(range(len(events)), key=lambda i: abs(_event_center_x(events[i], sp) - g["x"]))
+            _, events, idx = best
             offset = sum(event_ticks(e) for e in events[:idx])
             key = (bar["no"], offset)
             out.setdefault(key, typ)
@@ -1263,21 +1335,22 @@ def _apply_articulations(model, ctx, warnings):
             bar = bars[_bar_index_for_x(bars, g["x"], sp)]
             ax = g["x"] + 0.55 * sp
             best = None
-            for staff_name in ("treble", "bass"):
-                for i, ev in enumerate(bar["staff"][staff_name]):
-                    if ev["kind"] != "note" or not ev.get("notes"):
-                        continue
-                    ys = [n["cy"] for n in ev["notes"]]
-                    edge = min(ys) if above else max(ys)
-                    dy = (edge - g["y"]) if above else (g["y"] - edge)
-                    if dy < -0.35 * sp or dy > 4.6 * sp:
-                        continue
-                    dx = abs(_event_center_x(ev, sp) - ax)
-                    if dx > 2.4 * sp:
-                        continue
-                    score = dx + 0.35 * max(0.0, dy)
-                    if best is None or score < best[0]:
-                        best = (score, ev)
+            for staff_name in _bar_staff_names(bar):
+                for events in _staff_voices(bar, staff_name):
+                    for i, ev in enumerate(events):
+                        if ev["kind"] != "note" or not ev.get("notes"):
+                            continue
+                        ys = [n["cy"] for n in ev["notes"]]
+                        edge = min(ys) if above else max(ys)
+                        dy = (edge - g["y"]) if above else (g["y"] - edge)
+                        if dy < -0.35 * sp or dy > 4.6 * sp:
+                            continue
+                        dx = abs(_event_center_x(ev, sp) - ax)
+                        if dx > 2.4 * sp:
+                            continue
+                        score = dx + 0.35 * max(0.0, dy)
+                        if best is None or score < best[0]:
+                            best = (score, ev)
             if best is None:
                 warnings.append(f"bar {bar['no']}: articulation {g['name']} at x={g['x']:.0f} has no matching note")
                 continue
@@ -1310,11 +1383,13 @@ def _extract_tempo(model, ctx, warnings):
             continue
         for t in sy["lay"]["texts"]:
             m = re.fullmatch(r"\s*=\s*(\d+)\s*", t["text"])
-            if not m or not (sy["band"][0] <= t["y0"] <= sy["band"][1]):
+            if not m:
                 continue
-            if sy["sysd"]["x0"] - 3 * sp > t["x0"] or t["x0"] > sy["sysd"]["x1"] + 3 * sp:
+            if _text_owner_system(ctx["by_page"], sy["pno"], t["y0"], t["y1"], t["x0"], t["x1"]) is not sy:
                 continue
-            near = [g for g in sg if t["x0"] - 6.0 * sp <= g["x"] <= t["x0"] + 0.2 * sp
+            if sysd["x0"] - 3 * sp > t["x0"] or t["x0"] > sysd["x1"] + 3 * sp:
+                continue
+            near = [g for g in sy["lay"]["glyphs"] if t["x0"] - 6.0 * sp <= g["x"] <= t["x0"] + 0.2 * sp
                     and t["y0"] - 1.6 * sp <= g["y"] <= t["y1"] + 1.6 * sp]
             base = None
             dots = 0
@@ -1338,13 +1413,13 @@ def _extract_tempo(model, ctx, warnings):
                 factor *= 1.75
             if tuplet:
                 factor *= 2.0 / 3.0
+            bpm = int(round(printed * factor))
             bar = bars[_bar_index_for_x(bars, anchor, sp)]
             note = MET_NOTE_NAMES.get(round(factor, 4)) if base is not None else None
             if note:
                 # keep the printed metronome unit: bpm is the printed number for that note value
                 out.append({"bar": bar["no"], "bpm": printed, "note": note, "x": anchor})
                 continue
-            bpm = int(round(printed * factor))
             if base is not None:
                 warnings.append(f"page {sy['pno'] + 1}: tempo {printed}: metronome note value {factor:g} quarter(s) "
                                 f"has no GPIF tempo reference; written as quarter = {bpm}")
@@ -1443,7 +1518,11 @@ def _extract_text_marks(model, ctx, warnings):
                     marks.append({"kind": "coda", "text": "coda", "page": sy["pno"], "bar": bar["no"],
                                   "x": round(g["x"], 1), "y": round(g["y"], 1)})
         for t in sy["lay"]["texts"]:
-            if not (lo <= t["y0"] <= hi) or not (sysd["x0"] - 12 * sp <= t["x0"] <= sysd["x1"] + 2 * sp):
+            if _text_owner_system(ctx["by_page"], sy["pno"], t["y0"], t["y1"], t["x0"], t["x1"]) is not sy:
+                continue
+            if not (sysd["top"]["top"] - 12 * sp <= t["y0"] <= sysd["bot"]["bot"] + 12 * sp):
+                continue
+            if not (sysd["x0"] - 12 * sp <= t["x0"] <= sysd["x1"] + 2 * sp):
                 continue
             font, size, text = t["font"], t["size"], t["text"]
             low = text.lower()
@@ -1485,11 +1564,15 @@ def _extract_text_marks(model, ctx, warnings):
 # ---------------------------------------------------------------------------------------------
 
 def _slur_entry(page_number, x0, x1, left, right):
-    return {"page": page_number, "x0": round(x0, 1), "x1": round(x1, 1),
-            "from_bar": left["bar"], "to_bar": right["bar"],
-            "from_staff": left["staff"], "to_staff": right["staff"],
-            "from_midi": left["midi"], "to_midi": right["midi"],
-            "from_x": round(left["cx"], 2), "to_x": round(right["cx"], 2)}
+    entry = {"page": page_number, "x0": round(x0, 1), "x1": round(x1, 1),
+             "from_bar": left["bar"], "to_bar": right["bar"],
+             "from_staff": left["staff"], "to_staff": right["staff"],
+             "from_midi": left["midi"], "to_midi": right["midi"],
+             "from_x": round(left["cx"], 2), "to_x": round(right["cx"], 2)}
+    if left.get("voice", 0) or right.get("voice", 0):
+        entry["from_voice"] = left.get("voice", 0)
+        entry["to_voice"] = right.get("voice", 0)
+    return entry
 
 
 def _resolve_curves(model, ctx, warnings):
@@ -1504,7 +1587,9 @@ def _resolve_curves(model, ctx, warnings):
             bar = bars_by_no.get(bar_no)
             if bar is None:
                 continue
-            evs = bar["staff"][left["staff"]]
+            voices = _staff_event_lists(bar, left["staff"])
+            vi = left.get("voice", 0)
+            evs = voices[vi] if vi < len(voices) else voices[0]
             lo = left["event"] + 1 if bar_no == left["bar"] else 0
             hi = right["event"] if bar_no == right["bar"] else len(evs)
             for i in range(max(lo, 0), min(hi, len(evs))):
@@ -1513,14 +1598,15 @@ def _resolve_curves(model, ctx, warnings):
         return False
 
     for bar in model["bars"]:
-        for staff_name in ("treble", "bass"):
-            for i, ev in enumerate(bar["staff"][staff_name]):
-                if ev["kind"] != "note":
-                    continue
-                for n in ev["notes"]:
-                    heads_by[(bar["page"], bar["sys"])].append(
-                        {"bar": bar["no"], "staff": staff_name, "event": i, "midi": n["midi"],
-                         "cx": n["cx"], "cy": n["cy"]})
+        for staff_name in _bar_staff_names(bar):
+            for vi, evs in enumerate(_staff_event_lists(bar, staff_name)):
+                for i, ev in enumerate(evs):
+                    if ev["kind"] != "note":
+                        continue
+                    for n in ev["notes"]:
+                        heads_by[(bar["page"], bar["sys"])].append(
+                            {"bar": bar["no"], "staff": staff_name, "voice": vi, "event": i, "midi": n["midi"],
+                             "cx": n["cx"], "cy": n["cy"]})
     order = [(sy["pno"], sy["si"]) for sy in ctx["systems"]]
     pos = {k: i for i, k in enumerate(order)}
     ties, slurs, unresolved = [], [], []
@@ -1558,22 +1644,45 @@ def _resolve_curves(model, ctx, warnings):
                 continue
             left = nearest(sx, sy0, key)
             right = nearest(ex, ey, key)
-            if right is None and ex >= sysd["x1"] - 4.5 * sp and idx + 1 < len(order):
+            if left is not None and right is None and ex >= sysd["x1"] - 4.5 * sp and idx + 1 < len(order):
                 right = nearest(ex, ey, order[idx + 1])
             if left is None and sx <= sysd["x0"] + 4.5 * sp and idx > 0:
                 left = nearest(sx, sy0, order[idx - 1])
-            if left is not None and right is not None and left["midi"] == right["midi"] and left["staff"] == right["staff"]:
+            if left is not None and right is not None and (
+                    left["staff"] != right["staff"] or left.get("voice", 0) != right.get("voice", 0)):
+                alt = None
+                for h in heads_by.get(key, []):
+                    if h["staff"] == left["staff"] and h.get("voice", 0) == left.get("voice", 0):
+                        dx, dy = abs(h["cx"] - ex), abs(h["cy"] - ey)
+                        if dx <= 2.4 * sp and dy <= 2.4 * sp:
+                            score = dx + 0.7 * dy
+                            if alt is None or score < alt[0]:
+                                alt = (score, h)
+                if alt is not None:
+                    right = alt[1]
+            if left is not None and right is not None and (
+                    left["staff"] != right["staff"] or left.get("voice", 0) != right.get("voice", 0)):
+                unresolved.append({"page": sy["pno"], "x0": round(sx, 1), "x1": round(ex, 1),
+                                   "left": True, "right": True, "reason": "different staff voices"})
+                continue
+            if (left is not None and right is not None and left["midi"] == right["midi"]
+                    and left["staff"] == right["staff"] and left.get("voice", 0) == right.get("voice", 0)):
                 if (left["bar"], left["event"]) == (right["bar"], right["event"]):
                     continue
                 if intervening_same_midi(left, right):
                     slurs.append(_slur_entry(sy["pno"], sx, ex, left, right))
                     continue
-                tk = (left["bar"], left["staff"], left["event"], right["bar"], right["event"], left["midi"])
+                tk = (left["bar"], left["staff"], left.get("voice", 0), left["event"],
+                      right["bar"], right["event"], left["midi"])
                 if tk in seen_ties:
                     continue
                 seen_ties.add(tk)
-                ties.append({"from": {"bar": left["bar"], "staff": left["staff"], "midi": left["midi"], "x": left["cx"]},
-                             "to": {"bar": right["bar"], "staff": right["staff"], "midi": right["midi"], "x": right["cx"]}})
+                from_ref = {"bar": left["bar"], "staff": left["staff"], "midi": left["midi"], "x": left["cx"]}
+                to_ref = {"bar": right["bar"], "staff": right["staff"], "midi": right["midi"], "x": right["cx"]}
+                if left.get("voice", 0):
+                    from_ref["voice"] = left["voice"]
+                    to_ref["voice"] = right.get("voice", left["voice"])
+                ties.append({"from": from_ref, "to": to_ref})
             elif left is not None and right is not None:
                 slurs.append(_slur_entry(sy["pno"], sx, ex, left, right))
             else:
@@ -1589,13 +1698,35 @@ REST_FILL = [(5760, "whole", 1), (3840, "whole", 0), (2880, "half", 1), (1920, "
 PLAIN_TICKS = {60, 120, 180, 240, 360, 420, 480, 720, 960, 1440, 1920, 2880, 3840, 5760, 7680}
 
 
+TUPLET_REST_FILL = [(640, "quarter", [3, 2]), (320, "eighth", [3, 2]), (160, "16th", [3, 2]),
+                    (80, "32nd", [3, 2]), (40, "64th", [3, 2])]
+
+
 def _split_rest(ticks):
     out = []
+    left = ticks
     for t, dur, dots in REST_FILL:
-        while ticks >= t:
+        while left >= t:
             out.append({"dur": dur, "dots": dots})
-            ticks -= t
-    return out, ticks
+            left -= t
+    if left == 0:
+        return out, 0
+    # A tuplet fills 2/3 of a plain value (320 ticks = tuplet eighth); retry with tuplet rest coins.
+    coins = [(t, dur, dots, None) for t, dur, dots in REST_FILL]
+    coins += [(t, dur, 0, ratio) for t, dur, ratio in TUPLET_REST_FILL]
+    coins.sort(key=lambda c: -c[0])
+    dp = {0: ()}
+    for i, (t, _, _, _) in enumerate(coins):
+        for s, ids in list(dp.items()):
+            ns = s + t
+            if ns <= ticks and ns not in dp:
+                dp[ns] = ids + (i,)
+        if ticks in dp:
+            break
+    if ticks not in dp:
+        return out, left
+    return [{"dur": coins[i][1], "dots": coins[i][2],
+             **({"tuplet": coins[i][3]} if coins[i][3] else {})} for i in dp[ticks]], 0
 
 
 def _note_name(letter, acc, octave):
@@ -1632,6 +1763,95 @@ def _select_removal(events, excess):
     return {id(cand[i]) for i in dp[excess][2]}
 
 
+def _voice_items(ordered):
+    items, pending = [], []
+    for e in ordered:
+        if e.get("grace"):
+            pending.append(e)
+        else:
+            items.append({"events": pending + [e], "anchor": e["anchor"],
+                          "tick": event_ticks(e), "kind": e["kind"],
+                          "dir": e.get("dir") if e["kind"] == "note" else None})
+            pending = []
+    if pending and items:
+        items[-1]["events"].extend(pending)
+    return items
+
+
+def _pick_subset(items, target):
+    if target < 0:
+        return None
+    dp = {0: ()}
+    for i, it in enumerate(items):
+        t = it["tick"]
+        if t <= 0:
+            continue
+        for s, idxs in list(dp.items()):
+            ns = s + t
+            if ns <= target and ns not in dp:
+                dp[ns] = idxs + (i,)
+        if target in dp:
+            break
+    return dp.get(target)
+
+
+def _split_two_voices(ordered, expected):
+    """Split a staff bar into two voices by stem direction; rests/whole notes balance the sums."""
+    items = _voice_items(ordered)
+    up, down, flex = [], [], []
+    for it in items:
+        if it["kind"] == "note" and it["dir"] == "up":
+            up.append(it)
+        elif it["kind"] == "note" and it["dir"] == "down":
+            down.append(it)
+        else:
+            flex.append(it)
+    sum_flex = sum(it["tick"] for it in flex)
+
+    def expand(group):
+        out = []
+        for it in sorted(group, key=lambda it: it["anchor"]):
+            out.extend(it["events"])
+        return out
+
+    if up and down:
+        su, sd = sum(it["tick"] for it in up), sum(it["tick"] for it in down)
+        if su > expected or sd > expected:
+            return None
+        need_up, need_down = expected - su, expected - sd
+        if need_up + need_down != sum_flex:
+            return None
+        sub = _pick_subset(flex, need_up)
+        if sub is None:
+            return None
+        sub_set = set(sub)
+        v0 = expand(up + [it for i, it in enumerate(flex) if i in sub_set])
+        v1 = expand(down + [it for i, it in enumerate(flex) if i not in sub_set])
+        if sum(event_ticks(e) for e in v0) != expected or sum(event_ticks(e) for e in v1) != expected:
+            return None
+        return [v0, v1]
+    if up or down:
+        fixed, fixed_dir = (up, "up") if up else (down, "down")
+        sf = sum(it["tick"] for it in fixed)
+        need_fixed = expected - sf
+        if need_fixed < 0 or sum_flex != expected + need_fixed:
+            return None
+        sub = _pick_subset(flex, expected)
+        if sub is None:
+            return None
+        sub_set = set(sub)
+        other = [flex[i] for i in sub]
+        fixed_group = fixed + [it for i, it in enumerate(flex) if i not in sub_set]
+        if fixed_dir == "up":
+            v0, v1 = expand(fixed_group), expand(other)
+        else:
+            v0, v1 = expand(other), expand(fixed_group)
+        if sum(event_ticks(e) for e in v0) != expected or sum(event_ticks(e) for e in v1) != expected:
+            return None
+        return [v0, v1]
+    return None
+
+
 def _bind_accidentals(heads, accs, sp):
     """One-to-one binding of accidental glyphs to noteheads inside one bar and staff."""
     pairs = []
@@ -1656,6 +1876,51 @@ def _bind_accidentals(heads, accs, sp):
     return bound
 
 
+def raw_events(doc):
+    """Export raw SMuFL events (before bar trimming, voice splitting and padding)."""
+    warnings = []
+    layouts = [page_layout(doc[pno], pno, warnings) for pno in range(len(doc))]
+    out = []
+    for pno, lay in enumerate(layouts):
+        sysd_list = lay["systems"]
+        for si, sysd in enumerate(sysd_list):
+            sp = sysd["space"]
+            lo = sysd["top"]["top"] - 12 * sp
+            hi = sysd["bot"]["bot"] + 12 * sp
+            if si > 0:
+                lo = max(lo, (sysd_list[si - 1]["bot"]["bot"] + sysd["top"]["top"]) / 2)
+            if si + 1 < len(sysd_list):
+                hi = min(hi, (sysd["bot"]["bot"] + sysd_list[si + 1]["top"]["top"]) / 2)
+            xl, xr = sysd["x0"] - 5 * sp, sysd["x1"] + 5 * sp
+            sg = [g for g in lay["glyphs"] if lo <= g["y"] <= hi and xl <= g["x"] <= xr]
+            stems, beams, events, rests = _system_events(sysd, lay, sg, warnings, pno)
+            _apply_tuplets(sysd, lay, sg, events, stems, sp, warnings, pno)
+            bl = sysd["bars"]
+            items = []
+            for e in events + rests:
+                bar_k = next((k for k, b in enumerate(bl) if b["x0"] <= e["anchor"] < b["x1"]), None)
+                item = {"kind": e["kind"], "dur": e["dur"], "dots": e.get("dots", 0),
+                        "grace": e["grace"], "staff": e["staff"], "anchor": round(e["anchor"], 2),
+                        "bar": bar_k}
+                if e.get("tuplet"):
+                    item["tuplet"] = e["tuplet"]
+                if e.get("level"):
+                    item["level"] = e["level"]
+                if e.get("dir"):
+                    item["dir"] = e["dir"]
+                if e["kind"] == "note":
+                    item["heads"] = [{"x": round(h["x"], 2), "y": round(h["y"], 2),
+                                      "kind": h["kind"], "scale": h["scale"]} for h in e["heads"]]
+                else:
+                    g = e["glyph"]
+                    item.update({"x": round(g["x"], 2), "y": round(g["y"], 2)})
+                items.append(item)
+            items.sort(key=lambda d: (d["staff"], d["anchor"], d["kind"]))
+            out.append({"page": pno, "system": si, "space": sp,
+                        "bars": [{"x0": b["x0"], "x1": b["x1"]} for b in bl], "events": items})
+    return {"systems": out, "warnings": warnings}
+
+
 def extract_model(pdf_path, doc, metadata=None):
     warnings = []
     layouts = [page_layout(doc[pno], pno, warnings) for pno in range(len(doc))]
@@ -1678,7 +1943,10 @@ def extract_model(pdf_path, doc, metadata=None):
             systems.append({"pno": pno, "si": si, "sysd": sysd, "lay": lay, "band": (lo, hi), "sg": sg})
     if not systems:
         raise ValueError("No two-staff systems found in the SMuFL text layer")
-    ctx = {"systems": systems, "sys_by_key": {(sy["pno"], sy["si"]): sy for sy in systems}}
+    ctx = {"systems": systems, "sys_by_key": {(sy["pno"], sy["si"]): sy for sy in systems},
+           "by_page": defaultdict(list)}
+    for sy in systems:
+        ctx["by_page"][sy["pno"]].append(sy)
 
     # 1. raw events, rests and tuplets per system
     for sy in systems:
@@ -1866,32 +2134,36 @@ def extract_model(pdf_path, doc, metadata=None):
                             "staff": 0 if staff_name == "treble" else 1, "anchor": (bar["x0"] + bar["x1"]) / 2,
                             "heads": []}]
             total = sum(event_ticks(e) for e in ordered)
+            voices_raw = None
             if (total != expected and total == 3840 and len(ordered) == 1 and ordered[0]["kind"] == "rest"
                     and ordered[0]["dur"] == "whole" and not ordered[0]["dots"] and not ordered[0].get("tuplet")):
                 parts, rem = _split_rest(expected)
                 if rem:
                     warnings.append(f"bar {bar['no']} {staff_name}: measure rest for {bar['time']} left {rem} ticks")
-                ordered = [{**ordered[0], "dur": p["dur"], "dots": p["dots"]} for p in parts]
+                ordered = [{**ordered[0], "dur": p["dur"], "dots": p["dots"],
+                            **({"tuplet": p["tuplet"]} if p.get("tuplet") else {})} for p in parts]
             elif total > expected:
-                removed = _select_removal(ordered, total - expected)
-                if removed is None:
-                    rem = set()
-                    cur = total
-                    for e in reversed(ordered):
-                        t = event_ticks(e)
-                        if cur - t >= expected:
-                            rem.add(id(e))
-                            cur -= t
-                        if cur == expected:
-                            break
-                    removed = rem if cur == expected else None
-                if removed:
-                    warnings.append(f"bar {bar['no']} {staff_name}: overlapping voices or overfull measure "
-                                    f"({total} > {expected} ticks at {bar['time']}); dropped {len(removed)} shorter events "
-                                    f"to match the printed meter")
-                    ordered = [e for e in ordered if id(e) not in removed]
-                else:
-                    warnings.append(f"bar {bar['no']} {staff_name}: overfull measure ({total} > {expected} ticks) could not be trimmed")
+                voices_raw = _split_two_voices(ordered, expected)
+                if voices_raw is None:
+                    removed = _select_removal(ordered, total - expected)
+                    if removed is None:
+                        rem = set()
+                        cur = total
+                        for e in reversed(ordered):
+                            t = event_ticks(e)
+                            if cur - t >= expected:
+                                rem.add(id(e))
+                                cur -= t
+                            if cur == expected:
+                                break
+                        removed = rem if cur == expected else None
+                    if removed:
+                        warnings.append(f"bar {bar['no']} {staff_name}: overlapping voices or overfull measure "
+                                        f"({total} > {expected} ticks at {bar['time']}); dropped {len(removed)} shorter events "
+                                        f"to match the printed meter")
+                        ordered = [e for e in ordered if id(e) not in removed]
+                    else:
+                        warnings.append(f"bar {bar['no']} {staff_name}: overfull measure ({total} > {expected} ticks) could not be trimmed")
             elif total < expected:
                 missing = expected - total
                 parts, rem = _split_rest(missing)
@@ -1899,20 +2171,28 @@ def extract_model(pdf_path, doc, metadata=None):
                 at = (last_x + bar["x1"]) / 2
                 warnings.append(f"bar {bar['no']} {staff_name}: {missing} ticks missing at {bar['time']}; padded with rests")
                 for p in parts:
-                    ordered.append({"kind": "rest", "dur": p["dur"], "dots": p["dots"], "tuplet": None,
-                                    "grace": False, "staff": 0 if staff_name == "treble" else 1,
+                    ordered.append({"kind": "rest", "dur": p["dur"], "dots": p["dots"],
+                                    "tuplet": p.get("tuplet"), "grace": False,
+                                    "staff": 0 if staff_name == "treble" else 1,
                                     "anchor": at, "heads": []})
-            out = []
-            for e in ordered:
-                item = {"kind": e["kind"], "dur": e["dur"], "dots": e["dots"], "grace": e["grace"],
-                        "x": round(e["anchor"], 2)}
-                if e.get("tuplet"):
-                    item["tuplet"] = e["tuplet"]
-                if e["kind"] == "note":
-                    item["notes"] = []
-                out.append(item)
-            bar["staff"][staff_name] = out
-            bar.setdefault("_links", {})[staff_name] = ordered
+            if voices_raw is None:
+                voices_raw = [ordered]
+            out_voices = []
+            for voice_raw in voices_raw:
+                out = []
+                for e in voice_raw:
+                    item = {"kind": e["kind"], "dur": e["dur"], "dots": e["dots"], "grace": e["grace"],
+                            "x": round(e["anchor"], 2)}
+                    if e.get("tuplet"):
+                        item["tuplet"] = e["tuplet"]
+                    if e["kind"] == "note":
+                        item["notes"] = []
+                    out.append(item)
+                out_voices.append(out)
+            if len(out_voices) > 1:
+                bar.setdefault("voices", {})[staff_name] = out_voices
+            bar["staff"][staff_name] = out_voices[0]
+            bar.setdefault("_links", {})[staff_name] = voices_raw
 
     # 8. pitches
     for sy in systems:
@@ -1929,43 +2209,54 @@ def extract_model(pdf_path, doc, metadata=None):
                 box = sysd["top"] if staff_i == 0 else sysd["bot"]
                 key_acc = key_t if staff_i == 0 else key_b
                 accs = [g for g in free_accs if box["top"] - 6 * sp <= g["y"] <= box["bot"] + 6 * sp]
-                events_out = bar["staff"][staff_name]
-                raw = links.get(staff_name, [])
-                heads = []
-                for i, ev in enumerate(events_out):
-                    if ev["kind"] == "note" and i < len(raw):
-                        for h in raw[i]["heads"]:
-                            heads.append((i, h))
-                bound = _bind_accidentals(heads, accs, sp)
-                state = {}
-                kinds_seq = []
+                voice_outs = _staff_voices(bar, staff_name)
+                raw_voices = links.get(staff_name) or []
+                if raw_voices and not isinstance(raw_voices[0], list):
+                    raw_voices = [raw_voices]
+                while len(raw_voices) < len(voice_outs):
+                    raw_voices.append([])
+                all_heads = []
+                for vi, events_out in enumerate(voice_outs):
+                    raw = raw_voices[vi] if vi < len(raw_voices) else []
+                    for i, ev in enumerate(events_out):
+                        if ev["kind"] == "note" and i < len(raw):
+                            for h in raw[i].get("heads", []):
+                                all_heads.append((vi * 100000 + i, h))
+                bound = _bind_accidentals(all_heads, accs, sp)
+                kinds_x = []
                 default_kind = "G" if staff_i == 0 else "F"
-                for i, ev in enumerate(events_out):
-                    if ev["kind"] != "note":
-                        continue
-                    src = raw[i] if i < len(raw) else None
-                    notes = []
-                    for h in (src["heads"] if src is not None else []):
-                        kind, shift = _active_clef(clefs, staff_i, h["x"], sp, default_kind)
-                        if not kinds_seq or kinds_seq[-1] != kind:
-                            kinds_seq.append(kind)
-                        dia = CLEF_BASE[kind] + round((box["bot"] - h["y"]) / (sp / 2))
-                        letter, octave = LETTERS[dia % 7], dia // 7
-                        g = bound.get(id(h))
-                        if g is not None:
-                            val = ALTER[g["name"]]
-                            state[(letter, octave)] = val
-                        elif (letter, octave) in state:
-                            val = state[(letter, octave)]
-                        else:
-                            val = _key_alters(key_acc, letter)
-                        midi = 12 * (octave + 1) + SEMI[LETTERS.index(letter)] + val + shift
-                        notes.append({"midi": midi, "name": _note_name(letter, val, octave), "letter": letter,
-                                      "oct": octave, "acc": val,
-                                      "clef": "treble" if kind == "G" else "bass" if kind == "F" else "treble",
-                                      "cx": round(h["x"] + 0.6 * sp * h["scale"], 2), "cy": round(h["y"], 2)})
-                    notes.sort(key=lambda n: (n["midi"], n["cx"]))
-                    ev["notes"] = notes
+                for vi, events_out in enumerate(voice_outs):
+                    raw = raw_voices[vi] if vi < len(raw_voices) else []
+                    state = {}
+                    for i, ev in enumerate(events_out):
+                        if ev["kind"] != "note":
+                            continue
+                        src = raw[i] if i < len(raw) else None
+                        notes = []
+                        for h in (src.get("heads", []) if src is not None else []):
+                            kind, shift = _active_clef(clefs, staff_i, h["x"], sp, default_kind)
+                            kinds_x.append((h["x"], kind))
+                            dia = CLEF_BASE[kind] + round((box["bot"] - h["y"]) / (sp / 2))
+                            letter, octave = LETTERS[dia % 7], dia // 7
+                            g = bound.get(id(h))
+                            if g is not None:
+                                val = ALTER[g["name"]]
+                                state[(letter, octave)] = val
+                            elif (letter, octave) in state:
+                                val = state[(letter, octave)]
+                            else:
+                                val = _key_alters(key_acc, letter)
+                            midi = 12 * (octave + 1) + SEMI[LETTERS.index(letter)] + val + shift
+                            notes.append({"midi": midi, "name": _note_name(letter, val, octave), "letter": letter,
+                                          "oct": octave, "acc": val,
+                                          "clef": "treble" if kind == "G" else "bass" if kind == "F" else "treble",
+                                          "cx": round(h["x"] + 0.6 * sp * h["scale"], 2), "cy": round(h["y"], 2)})
+                        notes.sort(key=lambda n: (n["midi"], n["cx"]))
+                        ev["notes"] = notes
+                kinds_seq = []
+                for _, kind in sorted(kinds_x, key=lambda item: item[0]):
+                    if not kinds_seq or kinds_seq[-1] != kind:
+                        kinds_seq.append(kind)
                 start = kinds_seq[0] if kinds_seq else default_kind
                 bar["clef"][staff_name] = "bass" if start == "F" else "treble"
                 if len(set(kinds_seq)) > 1:

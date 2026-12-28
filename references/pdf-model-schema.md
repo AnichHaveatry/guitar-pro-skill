@@ -1,9 +1,10 @@
 # `guitar-pro-pdf-score/1` model contract
 
 This JSON is the checkpoint between PDF extraction and GP building. Edit it (or its generator) rather
-than binary/XML output. The builder accepts one non-stringed track with `treble` and `bass` staves,
-each carrying one or more voices (`staff[staff]` for one voice, optional `voices[staff]` for several);
-other layouts need another builder.
+than binary/XML output. The builder reads parts from `meta.parts` (one Guitar Pro track per part,
+with any staff names and clefs) and falls back to a single non-stringed piano track on `treble` +
+`bass` when `meta.parts` is absent. Each staff may carry one or more voices (`staff[staff]` for one
+voice, optional `voices[staff]` for several).
 
 ## Top level
 
@@ -26,6 +27,41 @@ other layouts need another builder.
 `album`, `words` (lyricist), `music` (composer), `copyright`, `tab` (tabber), `instructions`,
 `notices`, plus `trackName` and MIDI `program` (piano = 0). The builder writes every listed field to
 the GPIF `<Score>` element; whatever the source prints is passed in, absent fields stay empty.
+
+`meta.staves` lists all staff names in document order across parts (for example
+`["treble", "bass", "clarinet"]`). `meta.parts` is an array of tracks:
+
+```json
+{
+  "id": "clarinet",
+  "name": "Clarinet in Bb",
+  "shortName": "Cl.",
+  "program": 71,
+  "transposition": -2,
+  "primaryChannel": 2,
+  "secondaryChannel": 3,
+  "staves": [
+    {"staff": "clarinet", "clef": "treble"}
+  ]
+}
+```
+
+- Staff names must be unique across all parts; every bar's `staff` maps each part staff name to its
+  first voice. `staff` entries in `parts[].staves` may also be plain strings. `clef` is the fallback
+  when a bar omits that staff in `bar.clef` (see `clef` values below).
+- `program` is a General MIDI program number (default `0`). Program 0 tracks use the Guitar Pro RSE
+  piano patch; other programs keep alphaTab's MIDI instrument block and their GP 8 playback is not
+  locally verified (review in Guitar Pro).
+- `transposition` is **sounding − written** semitones (`-2` for Bb clarinet). Note `midi` and `name`
+  stay written pitch; the builder writes sounding MIDI (written + ottava shift + transposition) and
+  sets the track's display transposition so Guitar Pro shows the written pitch. The independent audit
+  checks both ConcertPitch (sounding) and TransposedPitch (written).
+- `primaryChannel` / `secondaryChannel` are optional MIDI channels (default `2*index` / `2*index+1`).
+- When `meta.parts` is absent the builder makes one program-0 Piano track from `meta.staves` (or the
+  first bar's staff keys), using `treble` + `bass`. Extraction from a non-classic fontless layout
+  creates default parts automatically (a brace-covered pair is named Piano, unbraced staves become
+  Part N); pass `--parts-json` to `extract` to supply explicit names/programs/transpositions.
+  A top-level `tracks` array with the same shape is accepted as an alias for `meta.parts`.
 
 ## Bars and events
 
@@ -54,10 +90,11 @@ the GPIF `<Score>` element; whatever the source prints is passed in, absent fiel
   notes). When `voices[staff]` is present it takes precedence over `staff[staff]`, which stays the
   single-voice fallback. A voice absent from a bar is padded with a whole-bar rest up to that
   staff's maximum voice count; Guitar Pro holds four voice slots per staff bar.
-- `clef` is the clef the builder writes for the whole bar. When a staff changes clef mid-bar the source
-  sequence is kept in `midbar_clefs[staff]` and `clef` holds the resolved choice: the clef with the
-  smaller worst-case ledger stack for that bar's notes, ties keeping the bar-start clef (Guitar Pro
-  stores one clef per bar). The extractor records this as a warning.
+- `clef` maps each staff name to `treble`, `bass`, `alto`, `tenor` or `neutral`; it is the clef the
+  builder writes for the whole bar. When a staff changes clef mid-bar the source sequence is kept in
+  `midbar_clefs[staff]` and `clef` holds the resolved choice: the clef with the smaller worst-case
+  ledger stack for that bar's notes, ties keeping the bar-start clef (Guitar Pro stores one clef per
+  bar). The extractor records this as a warning.
 - `time` is per bar. Capacity is `3840 * numerator / denominator`; a quarter note is 960 ticks.
 - `key.accidentals` is signed: sharps positive, flats negative. `mode` is `Major` or `Minor`; mode does
   not change extracted MIDI pitches.
@@ -68,10 +105,14 @@ the GPIF `<Score>` element; whatever the source prints is passed in, absent fiel
   rhythm, which prints longer than a 16th principal. The builder rewrites each grace beat's rhythm
   to a 32nd (64th when the principal is a 64th or shorter) so the printed grace is always shorter
   than the note it decorates; the audit checks this (`grace rhythm < principal ticks`).
-- Note `midi` is the **written pitch before ottava**. `name` is for review; the builder uses MIDI.
-  `clef`, accidental and atom evidence may be retained for diagnostics. When the source prints a
-  letter/accidental, keep `letter` (`C`..`B`), `acc` (-2..2) and `oct` so the builder can rewrite the
-  GP spelling; otherwise alphaTab spells by key signature.
+- Note `midi` is the **written pitch before ottava and instrument transposition**. `name` is written
+  pitch for review; the builder uses MIDI. `clef`, accidental and atom evidence may be retained for
+  diagnostics. When the source prints a letter/accidental, keep `letter` (`C`..`B`), `acc` (-2..2)
+  and `oct` so the builder can rewrite the GP spelling; otherwise alphaTab spells by key signature.
+- Lyrics attach to a note event on the track's first staff: `lyric` is one syllable string, `lyrics`
+  is an array of verse strings (`["Hel", "嗨"]`); when both are present `lyrics` wins. The builder
+  fills beat lyrics; alphaTab's exporter also writes one track-level GPIF `<Lyrics>` line per verse
+  starting at the first bar with text, and the independent audit compares those lines.
 - Note articulations: `staccato: true` and `accent: "normal" | "heavy" | "tenuto"`. The builder writes
   them as GPIF `<Accent>` bits (staccato 1, heavy 4, normal 8, tenuto 16).
 - Event `x` and note `cx` identify the chord member a tie refers to: the builder matches
@@ -84,10 +125,11 @@ rest; prove it against the source.
 
 ## Marks
 
-- `ties`: `{from: {bar, staff, midi, x}, to: {bar, staff, midi, x}}`. Coordinates identify the exact
-  chord member. Same-pitch arcs are candidates, not proof of ties. GP ties cannot cross staves, so
-  `from.staff` and `to.staff` must match: a continuation printed on the other staff belongs to the
-  origin note's staff.
+- `ties`: `{from: {bar, staff, midi, x, voice?}, to: {bar, staff, midi, x, voice?}}`. Coordinates
+  identify the exact chord member. Same-pitch arcs are candidates, not proof of ties. GP ties cannot
+  cross staves, so `from.staff` and `to.staff` must match: a continuation printed on the other staff
+  belongs to the origin note's staff. Include `voice` on both ends when the pitch occurs in more than
+  one voice so the tie picks the right note.
 - `dynamics`: `{bar, staff, event, value, x}`, plus optional `voice` (default 0). Values `ppp`
   through `fff`. A mark persists on its own staff and voice until the next mark; it does not
   automatically affect the other staff. When one printed dynamic governs two voices of the same
@@ -118,9 +160,11 @@ rest; prove it against the source.
   GP's maximum (alphaTab 960 = GP 480 on GP's 480/quarter scale), so a whole-note chord stores
   480. The audit expects the GPIF-stored duration that follows from it,
   `max(30, min(480, ticks / 8))` (quarter chord → 120, half chord → 240, whole chord → 480).
-- `pedals`: `{bar, ratio, type}` where `type` is `down` or `up`, ratio is within `[0, 0.999]`, and
-  the marker belongs to the lower staff. `ratio` is a beat position inside the bar (beat tick / bar
-  ticks), never a bar-width proportion. How printed `Ped.` text, release hooks, pedal changes and
+- `pedals`: `{bar, ratio, type}`, optional `staff`, where `type` is `down` or `up`, ratio is within
+  `[0, 0.999]`. In a single-piano score the marker belongs to the bass (lower) staff; in a multi-part
+  score it defaults to the lower staff of the first multi-staff part, or the last staff overall, and
+  an explicit `staff` overrides that target. `ratio` is a beat position inside the bar (beat tick /
+  bar ticks), never a bar-width proportion. How printed `Ped.` text, release hooks, pedal changes and
   cross-bar or whole-bar pedals map to ratios is defined in `pdf-transcription.md` ("Sustain pedal
   range", under Faithful-reading rules); a release and re-press on one beat is written as `up` at
   `ratio − 0.001` and `down` at the beat ratio (Guitar Pro keeps one pedal marker per position).
@@ -173,11 +217,12 @@ rest; prove it against the source.
   right barline is the double line.
 - `text_marks` (informational): `{kind, text, bar, page, x, y}` with `kind` such as `rehearsal`,
   `expression`, `jump` (D.S./D.C./Fine/To Coda), `segno`, `coda`. Not written to GP.
-- `slurs`: `{page, x0, x1, from_bar, to_bar, from_staff, to_staff, from_midi, to_midi, from_x, to_x}`;
-  any field may be null when that endpoint was not resolved. The builder writes each slur as a GPIF
-  legato chain: it finds the source and destination events by bar + staff + written midi + `from_x`/
-  `to_x` (±2 px) and requires both in one staff voice, then sets `isLegatoOrigin = true` on every beat
-  of that voice from the source beat up to (not including) the destination beat (the exporter writes
+- `slurs`: `{page, x0, x1, from_bar, to_bar, from_staff, to_staff, from_midi, to_midi, from_x, to_x}`,
+  optional `from_voice`/`to_voice`; any field may be null when that endpoint was not resolved. The
+  builder writes each slur as a GPIF legato chain: it finds the source and destination events by bar
+  + staff + written midi + `from_x`/`to_x` (±2 px) and, when present, `from_voice`/`to_voice`, and
+  requires both in one staff voice, then sets `isLegatoOrigin = true` on every beat of that voice
+  from the source beat up to (not including) the destination beat (the exporter writes
   `<Legato origin="true"/>` there and `origin="false" destination="true"` on the destination beat).
   Unresolved slurs are skipped with a warning (`slursSkipped`); endpoints not found in one voice or
   not in order throw. Two slurs that meet on one beat form one continuous chain in Guitar Pro, so the
@@ -189,6 +234,7 @@ rest; prove it against the source.
   `kind: "dynamic", detail: "sfp"` or `kind: "articulation", detail: "staccatissimo"`. Review and
   enter in Guitar Pro by hand; nothing silently disappears without this entry or a warning.
 
-`<skill>/examples/pdf_score_example.json` is a minimal executable example covering the model, GP
-builder and independent audit. Run `node <skill>/scripts/selfcheck.mjs` after changing the schema,
-rules, builder or audit.
+`<skill>/examples/pdf_score_example.json` covers the classic piano model,
+`examples/pdf_score_multivoice.json` adds multi-voice staff bars and slurs, and
+`examples/pdf_score_multitrack.json` covers `meta.parts`, a Bb clarinet track with transposition and
+lyrics. Run `node <skill>/scripts/selfcheck.mjs` after changing the schema, rules, builder or audit.

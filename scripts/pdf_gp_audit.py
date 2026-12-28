@@ -1,6 +1,7 @@
 #!/usr/bin/env python
-"""Independently compare a two-staff GP GPIF with a guitar-pro-pdf-score/1 model.
+"""Independently compare a non-stringed GP GPIF with a guitar-pro-pdf-score/1 model.
 
+Tracks/staves come from `meta.parts` (default: one piano track with `treble` + `bass` staves).
 Each bar/staff may hold `voices: [[events], ...]`; `staff[staffName]` is the single-voice fallback.
 """
 import argparse
@@ -57,11 +58,92 @@ def staff_voices(bar, staff):
     return [bar["staff"][staff]]
 
 
+def parts_of(model):
+    raw = (model.get("meta") or {}).get("parts")
+    if not (isinstance(raw, list) and raw):
+        raw = model.get("tracks")
+    if isinstance(raw, list) and raw:
+        parts = []
+        for index, part in enumerate(raw):
+            staves = [{"staff": st} if isinstance(st, str) else dict(st) for st in (part.get("staves") or [])]
+            parts.append({
+                "name": part.get("name") or f"Part {index + 1}",
+                "shortName": part.get("shortName"),
+                "program": part.get("program", 0),
+                "transposition": part.get("transposition", 0),
+                "primaryChannel": part.get("primaryChannel", index * 2),
+                "secondaryChannel": part.get("secondaryChannel", index * 2 + 1),
+                "staves": staves,
+            })
+        return parts
+    meta = model.get("meta") or {}
+    names = meta.get("staves")
+    if not (isinstance(names, list) and names):
+        names = list(((model.get("bars") or [{}])[0].get("staff") or {}).keys())
+    if not names:
+        names = ["treble", "bass"]
+    piano = names == ["treble", "bass"]
+    return [{
+        "name": meta.get("trackName") or ("Piano" if piano else "Part 1"),
+        "shortName": meta.get("shortName"),
+        "program": meta.get("program", 0), "transposition": 0,
+        "primaryChannel": 0, "secondaryChannel": 1,
+        "staves": [{"staff": st} if isinstance(st, str) else dict(st) for st in names],
+    }]
+
+
 def staff_names(model):
-    tracks = model.get("tracks")
-    if isinstance(tracks, list) and tracks:
-        return [st if isinstance(st, str) else st["staff"] for track in tracks for st in track["staves"]]
-    return ["treble", "bass"]
+    return [st["staff"] for part in parts_of(model) for st in part["staves"]]
+
+
+def staff_setting(model, staff, key, default=None):
+    for part in parts_of(model):
+        if key in ("transposition", "program"):
+            if any(st["staff"] == staff for st in part["staves"]):
+                return part.get(key, default)
+        else:
+            for st in part["staves"]:
+                if st["staff"] == staff:
+                    return st.get(key, default)
+    return default
+
+
+def staff_clef(model, staff):
+    bar0 = (model.get("bars") or [{}])[0]
+    return (bar0.get("clef") or {}).get(staff) or staff_setting(model, staff, "clef") or (
+        "bass" if staff == "bass" else "treble")
+
+
+def staff_tuning(model, staff):
+    # Tuning follows the declared staff clef / bass staff name, not a temporarily treble-clef bar 1.
+    clef = (staff_setting(model, staff, "clef") or ("bass" if staff == "bass" else None)
+            or ((model.get("bars") or [{}])[0].get("clef") or {}).get(staff) or "treble")
+    return [23, 28, 33, 38, 43] if clef == "bass" else [40, 45, 50, 55, 59, 64]
+
+
+CLEF_XML = {"treble": "G2", "bass": "F4", "alto": "C3", "tenor": "C4", "neutral": "Neutral"}
+
+
+def expected_track_lyrics(model, staff):
+    """Track-level GPIF <Lyrics> lines built by alphaTab from the track's first staff."""
+    lines = {}
+    for bar in model["bars"]:
+        for events in staff_voices(bar, staff):
+            for event in events:
+                if event.get("kind") != "note":
+                    continue
+                if isinstance(event.get("lyrics"), list) and event["lyrics"]:
+                    chunks = ["" if v is None else str(v) for v in event["lyrics"]]
+                elif event.get("lyric") is not None and str(event.get("lyric")) != "":
+                    chunks = [str(event.get("lyric"))]
+                else:
+                    chunks = []
+                for li, chunk in enumerate(chunks):
+                    if li not in lines:
+                        lines[li] = {"start": bar["no"] - 1, "text": chunk}
+                    else:
+                        lines[li]["text"] += " " + chunk.replace(" ", "+")
+    return [lines[k] for k in sorted(lines)]
 
 
 def audit(gp_path, model):
@@ -80,6 +162,8 @@ def audit(gp_path, model):
     beats = {b.get("id"): b for b in root.findall("./Beats/Beat")}
     notes = {n.get("id"): n for n in root.findall("./Notes/Note")}
     masterbars = root.findall("./MasterBars/MasterBar")
+    parts = parts_of(model)
+    staff_order = [st["staff"] for part in parts for st in part["staves"]]
     # Tracks/Track/Staves/Staff appear in track/staff order (same order as each master bar's <Bars> ids).
     staff_tunings = []
     for staff_el in root.findall("./Tracks/Track/Staves/Staff"):
@@ -118,14 +202,15 @@ def audit(gp_path, model):
                    for m in model.get("arpeggios", [])}
     free_text_at = {(m["bar"], m["staff"], m.get("voice", 0), m["event"]): m["text"] for m in model.get("free_text", [])}
     expected_dynamics = {}
-    staff_order = staff_names(model)
     for staff in staff_order:
-        current = "mf"
+        currents = {}
         for bar in model["bars"]:
             for voice_index, events in enumerate(staff_voices(bar, staff)):
+                current = currents.get(voice_index, "mf")
                 for index, _ in enumerate(events):
                     current = dynamic_at.get((bar["no"], staff, voice_index, index), current)
                     expected_dynamics[(bar["no"], staff, voice_index, index)] = current
+                currents[voice_index] = current
     direction_expected = defaultdict(list)
     for item in (model.get("master") or {}).get("directions") or []:
         name = item["direction"]
@@ -147,6 +232,7 @@ def audit(gp_path, model):
     stats = defaultdict(int)
     actual_ties = []
     legato_seq = {}
+    checked_tunings = set()
     if len(masterbars) != len(model["bars"]):
         errors.append(f"master bar count {len(masterbars)} != model {len(model['bars'])}")
     for index, expected_bar in enumerate(model["bars"]):
@@ -193,8 +279,18 @@ def audit(gp_path, model):
             continue
         for staff_index, staff in enumerate(staff_order):
             bar = bars[bar_ids[staff_index]]
-            expected_clef = "G2" if expected_bar["clef"][staff] == "treble" else "F4"
-            if text(bar, "Clef") != expected_clef:
+            transposition = staff_setting(model, staff, "transposition", 0)
+            tuning = staff_tuning(model, staff)
+            if staff_index not in checked_tunings:
+                checked_tunings.add(staff_index)
+                actual_tuning = staff_tunings[staff_index] if staff_index < len(staff_tunings) else None
+                if actual_tuning is not None and actual_tuning != tuning:
+                    errors.append(f"staff {staff_index} ({staff}): tuning {actual_tuning} != expected {tuning}")
+            clef_name = (expected_bar.get("clef") or {}).get(staff) or staff_clef(model, staff)
+            expected_clef = CLEF_XML.get(clef_name)
+            if expected_clef is None:
+                errors.append(f"bar {expected_bar['no']} {staff}: unsupported model clef {clef_name}")
+            elif text(bar, "Clef") != expected_clef:
                 errors.append(f"bar {expected_bar['no']} {staff}: clef {text(bar, 'Clef')} != {expected_clef}")
             slots = text(bar, "Voices", "").split()
             while len(slots) < 4:
@@ -298,11 +394,6 @@ def audit(gp_path, model):
                             continue
                         actual_midis.append(midi)
                         stats["notes"] += 1
-                        # String/Fret must resolve on the staff's own Tuning (GP keeps one tuning per staff:
-                        # upper = guitar grid, lower = bass grid) even when a bar prints the other clef.
-                        tuning = staff_tunings[staff_index] if staff_index < len(staff_tunings) else None
-                        if not tuning:
-                            tuning = [40, 45, 50, 55, 59, 64] if expected_bar["clef"][staff] == "treble" else [23, 28, 33, 38, 43]
                         if not 0 <= string < len(tuning) or tuning[string] + fret != midi:
                             errors.append(f"{vlabel} beat {event_index}: String/Fret {string}/{fret} incompatible with Midi {midi}")
                         else:
@@ -311,13 +402,14 @@ def audit(gp_path, model):
                         transposed = note.find('./Properties/Property[@name="TransposedPitch"]/Pitch')
                         if concert is not None and pitch_midi(concert) != midi:
                             errors.append(f"{vlabel} beat {event_index}: ConcertPitch != Midi")
-                        if transposed is not None and pitch_midi(transposed) != midi - shift:
+                        if transposed is not None and pitch_midi(transposed) != midi - shift - transposition:
                             errors.append(f"{vlabel} beat {event_index}: TransposedPitch != written pitch")
                         if transposed is not None:
                             step = transposed.findtext("Step")
                             acc_text = (transposed.findtext("Accidental") or "").strip()
                             alter = {"": 0, "#": 1, "##": 2, "x": 2, "b": -1, "bb": -2}.get(acc_text)
-                            source = next((n for n in event["notes"] if n.get("letter") and n["midi"] + shift == midi), None)
+                            source = next((n for n in event["notes"]
+                                           if n.get("letter") and n["midi"] + shift + transposition == midi), None)
                             if source is not None:
                                 stats["spelled"] += 1
                                 if step != source["letter"] or alter != source["acc"]:
@@ -325,10 +417,10 @@ def audit(gp_path, model):
                         tie = note.find("Tie")
                         if tie is not None:
                             if tie.get("origin") == "true":
-                                actual_ties.append(("from", expected_bar["no"], staff, midi - shift))
+                                actual_ties.append(("from", expected_bar["no"], staff, midi - shift - transposition))
                             if tie.get("destination") == "true":
-                                actual_ties.append(("to", expected_bar["no"], staff, midi - shift))
-                    expected_midis = sorted(note["midi"] + shift for note in event["notes"])
+                                actual_ties.append(("to", expected_bar["no"], staff, midi - shift - transposition))
+                    expected_midis = sorted(note["midi"] + shift + transposition for note in event["notes"])
                     if sorted(actual_midis) != expected_midis:
                         errors.append(f"{vlabel} beat {event_index}: Midi {sorted(actual_midis)} != {expected_midis}")
                     accent_bits = {None: 0, "normal": 8, "heavy": 4, "tenuto": 16}
@@ -362,8 +454,11 @@ def audit(gp_path, model):
         for side in ("from", "to"):
             bar_no, staff = slur[f"{side}_bar"], slur[f"{side}_staff"]
             midi, x = slur[f"{side}_midi"], slur[f"{side}_x"]
+            expect_voice = slur.get(f"{side}_voice")
             found = None
             for voice_index, events in enumerate(staff_voices(model["bars"][bar_no - 1], staff)):
+                if expect_voice is not None and voice_index != expect_voice:
+                    continue
                 for event_index, event in enumerate(events):
                     if event["kind"] == "note" and any(n["midi"] == midi and abs(n.get("cx", x) - x) < 2
                                                        for n in event["notes"]):
@@ -449,19 +544,35 @@ def audit(gp_path, model):
                 errors.append(f"tempo mismatch {actual} != {expected}")
             elif actual[3] != (expected.get("text") or ""):
                 errors.append(f"tempo text mismatch at bar {expected['bar']}: {actual[3]!r} != {expected.get('text') or ''!r}")
-    if not any(el.text == "RSE" for el in root.findall("./Tracks/Track/AudioEngineState")):
-        errors.append("No RSE AudioEngineState; GP 8 piano playback patch missing")
-    tracks = model.get("tracks")
-    if isinstance(tracks, list) and tracks:
-        gp_tracks = root.findall("./Tracks/Track")
-        if len(gp_tracks) != len(tracks):
-            errors.append(f"track count {len(gp_tracks)} != model {len(tracks)}")
-        for spec, gp_track in zip(tracks, gp_tracks):
-            if spec.get("name") and text(gp_track, "Name") != spec["name"]:
-                errors.append(f"track name {text(gp_track, 'Name')!r} != {spec['name']!r}")
-            inst = gp_track.find("InstrumentSet")
-            if inst is not None and text(inst, "Type") == "drumKit":
-                errors.append(f"track {spec.get('name')}: unexpected drum-kit track")
+    gp_tracks = root.findall("./Tracks/Track")
+    if len(gp_tracks) != len(parts):
+        errors.append(f"track count {len(gp_tracks)} != model {len(parts)}")
+    for track_index, (part, track) in enumerate(zip(parts, gp_tracks)):
+        name = text(track, "Name", "")
+        if name != part["name"]:
+            errors.append(f"track {track_index}: name {name!r} != {part['name']!r}")
+        if part.get("shortName") and text(track, "ShortName", "") != part["shortName"]:
+            errors.append(f"track {track_index}: short name {text(track, 'ShortName', '')!r} != {part['shortName']!r}")
+        transposition = part.get("transposition", 0)
+        want_octave = transposition // 12
+        want_chromatic = transposition - want_octave * 12
+        got_octave = text(track, "Transpose/Octave", "0")
+        got_chromatic = text(track, "Transpose/Chromatic", "0")
+        if str(want_octave) != got_octave or str(want_chromatic) != got_chromatic:
+            errors.append(f"track {track_index}: transposition {got_chromatic}/{got_octave} "
+                          f"!= {want_chromatic}/{want_octave}")
+        want_program = part.get("program", 0)
+        if want_program == 0 and text(track, "AudioEngineState", "") != "RSE":
+            errors.append(f"track {track_index} ({part['name']}): missing RSE AudioEngineState; GP 8 piano playback patch missing")
+        prog = text(track, "Sounds/Sound/MIDI/Program", "")
+        if prog.strip() and not prog.startswith("0;") and int(prog) != want_program:
+            errors.append(f"track {track_index}: MIDI program {prog} != {want_program}")
+        first_staff = part["staves"][0]["staff"] if part["staves"] else None
+        wanted_lyrics = expected_track_lyrics(model, first_staff) if first_staff else []
+        got_lyrics = [{"start": int(text(line, "Offset", "0") or 0), "text": text(line, "Text", "") or ""}
+                      for line in track.findall("./Lyrics/Line")]
+        if got_lyrics != wanted_lyrics:
+            errors.append(f"track {track_index}: lyrics {got_lyrics} != {wanted_lyrics}")
     return {"pass": not errors, "errors": errors, "warnings": warnings, "stats": dict(stats),
             "ties": len(actual_ties), "slurs": len(actual_slurs), "pedal_markers": len(actual_pedals),
             "tempo_marks": len(actual_tempos),

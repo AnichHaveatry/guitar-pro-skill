@@ -88,6 +88,45 @@ program 0, track name e.g. `Piano`. GP still stores every staff as if it had str
   structure/notes are consistent. Have the user open and play-test a piano file in Guitar Pro
   before investing in a long transcription (see `SKILL.md`, Workflow F step 3).
 
+### Multi-track GPIF (`meta.parts`)
+
+Probed with alphaTab 1.9.0 and verified through `gp_from_pdf_model.mjs` + `gp_verify` + `pdf_gp_audit.py`:
+
+- **Staff bar ordering**: `score.addTrack` order matches GPIF `<Tracks><Track>` order. AlphaTab lays
+  out each `MasterBar`'s `<Bars>` list by **track order, then staff order within each track**. For a
+  piano (treble, bass) + clarinet score: treble bars `0,1`, bass `2,3`, clarinet `4,5` and MasterBar
+  0 writes `<Bars>0 2 4</Bars>`, MasterBar 1 writes `<Bars>1 3 5</Bars>`. `postProcessPianoGpif`
+  maps each bar id to its global staff index by its position in that list, and applies tuning to
+  every `<Staves>` block; bass-clef staves get 5-string bass tuning and all others standard guitar
+  tuning so every track note can carry `String`/`Fret` for GP's MIDI pitch derivation.
+- **Display transposition** (Bb clarinet = sounding − written = `-2`): set
+  `staff.displayTranspositionPitch = transposition` and keep `staff.transpositionPitch = 0`; fill
+  note `value` with the **sounding** pitch = written MIDI + ottava shift + transposition. The
+  exporter writes `<Transpose><Chromatic>c</Chromatic><Octave>o</Octave>` (for −2: Chromatic 10,
+  Octave −1) and GPIF `Midi` / `ConcertPitch` as sounding pitch while `TransposedPitch` stays the
+  written pitch. With an ottava, `Midi`/`ConcertPitch` remain sounding; `TransposedPitch` is the
+  printed note (model written MIDI, before ottava and transposition). When post-patching spelling,
+  match source notes by `Midi − ottavaShift − transposition`; for transposing staves keep alphaTab's
+  `ConcertPitch` (already sounding) and rewrite only `TransposedPitch`.
+- **Lyrics**: `beat.lyrics` is an array of verse strings (all entries must be strings; an
+  `undefined` crashes the exporter). `Gp7Exporter` writes per-beat `<Lyrics>` and a track-level
+  `<Lyrics dispatched="true">` with one `<Line><Text><![CDATA[…]]></Text><Offset>N</Offset></Line>`
+  per verse; the track-level lines are collected only from the track's **first staff**, start at
+  the first bar containing lyric text (`Offset` is a 0-based bar index), and join successive
+  syllables with a space (`+` escapes a literal space inside a later chunk). GP parses a space as a
+  syllable separator, `+` as a space merge and `[...]` as comments. `pdf_gp_audit.py` compares the
+  track-level lines and offsets.
+- **RSE vs MIDI per track**: `applyGpRsePatch(xml, patch, trackConfigs)` patches only tracks whose
+  `program` is 0 with the piano RSE sound/automation/AudioEngineState (`RSE`) and leaves other
+  tracks on alphaTab's MIDI `<Sounds>` (`Track_<index>_Initial`, program N, automation
+  `Midi/N;Track_<index>_Initial;Factory`, `AudioEngineState=MIDI`). All tracks lose alphaTab's
+  stringed defaults (`AutoBrush`, `UseOneChannelPerString`) and receive `<MidiConnection>` channels
+  from the part config (`primaryChannel`/`secondaryChannel`, default `2i`/`2i+1`). MasterTrack gets
+  the RSE block if any piano track is patched. Non-piano tracks' GP 8 playback/soundbank selection
+  has **not** been verified locally; check them in Guitar Pro before relying on the sound.
+  `pdf_gp_audit.py` requires `RSE` for program-0 tracks and checks track names, transposition,
+  MIDI program, and lyrics.
+
 ## Percussion (drum kit) tracks and percussion GPIF
 
 Verified on a GP 8.1.2 file (user-added empty drum-kit track) with the alphaTab 1.9.0 model and
@@ -193,7 +232,8 @@ probe exports. A drum-kit track is one staff (`Staves/Staff` with the usual 6-ze
   `selfcheck` asserts the form. (Tempo `<Value>` reference semantics: `notation-marks.md`, Tempo.)
 - **Display transposition / ottava**: `Track/<Transpose><Octave>o</Octave><Chromatic>c>` maps to
   `staff.displayTranspositionPitch = o*12 + c` on import (alphaTab's alphaTex import defaults
-  guitar programs 24–35 to −12, i.e. `<Octave>-1</Octave>`). `Gp7Exporter._writeTransposedPitch`
+  guitar programs 24–35 to −12, i.e. `<Octave>-1</Octave>`; a Bb clarinet track writes
+  `Chromatic=10, Octave=-1`, so `-12 + 10 = -2`). `Gp7Exporter._writeTransposedPitch`
   uses `note.displayValueWithoutBend`, so ottava / clef-ottava / display transposition set in the
   model **before** export lands in `TransposedPitch`. If the GPIF text is patched after export
   (clef ottava, transpose octave), rewrite each note's `TransposedPitch` to match (e.g.
@@ -201,9 +241,10 @@ probe exports. A drum-kit track is one staff (`Staves/Staff` with the usual 6-ze
 - The GPIF reader ignores `<TransposeAs>` / `<Sharps>` inside `<Key>`; it reads only
   `<AccidentalCount>` and `<Mode>`.
 - **`gp_read` / `gp_verify` only look at a track's first staff** (`irFromAlphaTab` uses
-  `tr.staves[0]`). For a 2-staff piano file the bass (lower) staff is NOT covered by the
-  round-trip event diff or the structural checks — verify the lower staff separately (e.g.
-  XML-level assertions on tick sums per bar, or a temporary single-staff build).
+  `tr.staves[0]`). For a 2-staff piano or multi-track file, second staves and other tracks are NOT
+  covered by the round-trip event diff or the structural checks — verify them with the independent
+  XML-level `pdf_gp_audit.py` (all model staves, tracks, transposition, lyrics, marks) or targeted
+  assertions.
 - alphaTab model API notes (`score.finish`, keySignature setter, `score.tempo`, non-stringed
   notes, `note.string` mapping, equal voice count) live in `techniques.md` → alphaTab model notes.
   What GP adds when it re-saves an alphaTab file is in `notation-marks.md`.

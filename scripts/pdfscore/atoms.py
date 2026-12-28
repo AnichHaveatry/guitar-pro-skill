@@ -74,9 +74,8 @@ def parse_page_atoms(doc, page_number):
                     if stack:
                         ctm, gs = stack.pop()
                 elif op == "cm":
-                    # PDF concatenates the new matrix on the right of the current CTM (column-vector
-                    # form): CTM' = CTM x M.  The old order broke streams whose leading flip/translate
-                    # was followed by further cm operators (all atoms shifted by a constant y offset).
+                    # PDF concatenates the new matrix on the right (CTM' = CTM x M); the reverse order
+                    # shifts every atom when a leading flip/translate is followed by another cm.
                     ctm = _mul(ctm, [float(x) for x in nums])
                 elif op == "m":
                     current = {"pts": [(float(nums[0]), float(nums[1]))], "closed": False, "nc": 0, "nl": 0}
@@ -182,55 +181,114 @@ def detect_staves(atoms, page_width):
     return staves, warnings
 
 
-STAFF_NAMES_BY_COUNT = {2: ["treble", "bass"], 4: ["treble", "bass", "violin", "clarinet"]}
+def staff_names_for_count(count):
+    if count == 2:
+        return ["treble", "bass"]
+    if count == 1:
+        return ["staff1"]
+    return [f"staff{i + 1}" for i in range(count)]
 
 
-def detect_systems(staves, staves_per_system=2):
-    """Group staves into systems.  Two-staff grouping keeps the original x-overlap/brace test;
-    an N-staff ensemble (staves_per_system > 2) is grouped sequentially in blocks of N."""
-    systems, warnings = [], []
-    if staves_per_system > 2:
-        names = STAFF_NAMES_BY_COUNT.get(staves_per_system, [f"staff{i + 1}" for i in range(staves_per_system)])
-        if len(staves) % staves_per_system:
-            warnings.append(f"{len(staves)} staves is not a multiple of {staves_per_system}; final system incomplete")
-        for i in range(0, len(staves), staves_per_system):
-            group = staves[i:i + staves_per_system]
-            if not group:
-                continue
-            space = group[0]["space"]
-            systems.append({"top": group[0], "bot": group[-1], "staves": group, "space": space,
-                            "staff_names": names[:len(group)]})
-        return systems, warnings
-    i = 0
-    while i + 1 < len(staves):
-        top, bot = staves[i], staves[i+1]
-        space = (top["space"] + bot["space"]) / 2
-        x_overlap = min(top["x1"], bot["x1"]) - max(top["x0"], bot["x0"])
-        gap = bot["top"] - top["bot"]
-        if x_overlap > (top["x1"] - top["x0"]) * 0.8 and -2 * space < gap < 20 * space:
-            systems.append({"top": top, "bot": bot, "staves": [top, bot], "space": space,
-                            "staff_names": ["treble", "bass"]})
-            i += 2
+def _detect_staves_per_system(staves):
+    n = len(staves)
+    if n < 2:
+        return 1
+    gaps = [staves[i + 1]["top"] - staves[i]["bot"] for i in range(n - 1)]
+    best_k, best_score = None, 1.0
+    for k in range(2, min(6, n) + 1):
+        intra = [gaps[i] for i in range(n - 1) if (i + 1) % k != 0]
+        inter = [gaps[i] for i in range(n - 1) if (i + 1) % k == 0]
+        if not intra or not inter:
+            continue
+        hi = max(intra)
+        if hi <= 0:
+            continue
+        score = min(inter) / hi
+        if score > best_score:
+            best_k, best_score = k, score
+    if best_k is not None:
+        return best_k
+    return n if n <= 6 else 2
+
+
+def _detect_part_groups(staves, atoms, space):
+    """Group staves of one system into parts using piano-style braces at the left edge."""
+    if len(staves) <= 1:
+        return [[i] for i in range(len(staves))]
+    left = min(s["x0"] for s in staves)
+    groups = []
+    for a in atoms:
+        w, h = _width(a), _height(a)
+        if not (left - 10 * space <= a["nx"] and a["xx"] <= left + 0.5 * space):
+            continue
+        if not (0.2 * space <= w <= 3.0 * space):
+            continue
+        if not (6.0 * space <= h <= 30.0 * space):
+            continue
+        covered = [i for i, s in enumerate(staves)
+                   if a["ny"] - 0.8 * space <= (s["top"] + s["bot"]) / 2 <= a["xy"] + 0.8 * space]
+        if len(covered) >= 2:
+            groups.append(covered)
+    merged = []
+    for g in sorted(groups, key=lambda g: (g[0], len(g))):
+        if merged and g[0] <= merged[-1][-1]:
+            merged[-1] = sorted(set(merged[-1]) | set(g))
         else:
-            warnings.append(f"Unpaired staff at y={top['top']:.1f}; only two-staff systems are supported")
-            i += 1
-    if len(staves) % 2:
-        warnings.append(f"Unpaired final staff at y={staves[-1]['top']:.1f}")
+            merged.append(list(g))
+    covered_set = {i for g in merged for i in g}
+    for i in range(len(staves)):
+        if i not in covered_set:
+            merged.append([i])
+    merged.sort(key=lambda g: g[0])
+    return merged
+
+
+def detect_systems(staves, atoms=None, staves_per_system=None):
+    """Group staves into systems (auto-detecting the staff count, or using an explicit override)."""
+    systems, warnings = [], []
+    if not staves:
+        return systems, warnings
+    count = staves_per_system or _detect_staves_per_system(staves)
+    if count < 1:
+        count = 1
+    if len(staves) % count:
+        warnings.append(f"{len(staves)} staves is not a multiple of {count}; final system incomplete")
+    for i in range(0, len(staves), count):
+        group = staves[i:i + count]
+        if not group:
+            continue
+        space = sorted(s["space"] for s in group)[len(group) // 2]
+        names = staff_names_for_count(len(group))
+        x0 = min(s["x0"] for s in group)
+        x1 = max(s["x1"] for s in group)
+        system = {"top": group[0], "bot": group[-1], "staves": group, "space": space,
+                  "staff_names": names, "x0": x0, "x1": x1}
+        # A two-staff page only counts as a system when the staves are really paired (x overlap).
+        if count == 2 and len(group) == 2:
+            top, bot = group
+            overlap = min(top["x1"], bot["x1"]) - max(top["x0"], bot["x0"])
+            width = max(top["x1"] - top["x0"], 1)
+            gap = bot["top"] - top["bot"]
+            if not (overlap > 0.6 * width and -1.5 * space < gap < 20 * space):
+                warnings.append(f"Unpaired staff at y={top['top']:.1f}; check --staves-per-system")
+        if atoms is not None:
+            system["part_groups"] = _detect_part_groups(group, atoms, space)
+        else:
+            system["part_groups"] = [list(range(len(group)))] if len(group) == 2 else [[k] for k in range(len(group))]
+        systems.append(system)
     return systems, warnings
 
 
 def calibrate_bars(systems, atoms):
     warnings = []
     for si, system in enumerate(systems):
-        top, bot, space = system["top"], system["bot"], system["space"]
-        candidates = [a for a in atoms if a["op"] in ("B", "S", "s", "b") and a["nc"] == 0 and a["nl"] == 1
-                      and _width(a) < space * 0.16 and _height(a) >= space * 8
-                      and a["ny"] >= top["top"] - space * 0.4 and a["xy"] <= bot["bot"] + space * 0.4]
-        # Barlines are drawn heavier than note stems; when the heavier strokes exist use them so tall
-        # stems crossing several staves are not mistaken for bar boundaries.
-        heavy = [a for a in candidates if a.get("lw", 0) >= space * 0.5]
-        if heavy:
-            candidates = heavy
+        staves = system.get("staves") or [system["top"], system["bot"]]
+        top, bot, space = staves[0], staves[-1], system["space"]
+        verticals = [a for a in atoms if a["op"] in ("B", "S", "s", "b") and a["nc"] == 0 and a["nl"] == 1
+                     and _width(a) < space * 0.16 and _height(a) >= space * 2.6
+                     and a["ny"] >= top["top"] - space * 0.4 and a["xy"] <= bot["bot"] + space * 0.4]
+        heavy = [a for a in verticals if a.get("lw", 0) >= space * 0.5]
+        candidates = heavy if heavy else [a for a in verticals if _height(a) >= space * 8]
         xs = sorted((a["nx"] + a["xx"]) / 2 for a in candidates)
         groups = []
         for x in xs:

@@ -694,8 +694,6 @@ export const PIANO_STAFF_TUNINGS = [
 
 export function postProcessPianoGpif(gpifXml, tunings = PIANO_STAFF_TUNINGS) {
   let idx = 0, tuned = 0;
-  // Global: a multi-track ensemble carries one <Staves> block per track; tunings are indexed by staff
-  // in track order (piano treble, piano bass, then one per remaining track staff).
   gpifXml = gpifXml.replace(/<Staves>[\s\S]*?<\/Staves>/g, (block) => block.replace(/<Staff>[\s\S]*?<\/Staff>/g, (staff) => {
     const t = tunings[idx++] ?? tunings[tunings.length - 1];
     const tuningXml = `<Property name="Tuning"><Pitches>${t.pitches}</Pitches><Flat/><Instrument>${t.instrument}</Instrument><Label><![CDATA[]]></Label><LabelVisible>true</LabelVisible></Property>`;
@@ -719,8 +717,8 @@ export function postProcessPianoGpif(gpifXml, tunings = PIANO_STAFF_TUNINGS) {
   const mb = /<MasterBars>([\s\S]*?)<\/MasterBars>/.exec(gpifXml);
   if (mb) {
     for (const m of mb[1].matchAll(/<Bars>([^<]+)<\/Bars>/g)) {
-      // <Bars> lists every track staff's bar for this master bar, in track/staff order.
-      m[1].trim().split(/\s+/).forEach((id, staffIndex) => bar2staff.set(id, staffIndex));
+      const ids = m[1].trim().split(/\s+/);
+      ids.forEach((id, staffIndex) => bar2staff.set(id, staffIndex));
     }
   }
   const voiceBeats = new Map();
@@ -841,29 +839,54 @@ export const PIANO_RSE_PATCH = {
   soundValue: `Orchestra/Keyboard/Acoustic Piano;Acoustic Piano;Factory`,
 };
 
-export function applyGpRsePatch(gpifXml, patch = PIANO_RSE_PATCH) {
+// Multi-track aware: `trackConfigs` is aligned with the GPIF <Track> order and says which tracks
+// are piano (RSE patch + acoustic piano soundbank) and the MIDI channel pair for each track.
+// Piano tracks get GP's factory acoustic piano RSE patch; other instruments keep alphaTab's MIDI
+// Sounds/RSE blocks (their GP8 playback is not covered by the verified piano patch).
+export function applyGpRsePatch(gpifXml, patch = PIANO_RSE_PATCH, trackConfigs = null) {
   let xml = gpifXml;
-  // 1) drop the exporter's <Sounds> block (Sound Path Midi/<program>)
-  const before = xml;
-  xml = xml.replace(/<Sounds>(?:(?!<\/Sounds>).)*<\/Sounds>/, '');
-  if (xml === before) return { gpifXml, patched: false };
-  // 2) Track RSE: replace alphaTab's bare ChannelStrip with GP's RSE, keep ForcedSound, add Sounds
-  const reTrse = /<RSE><ChannelStrip version="E56"><Parameters>[^<]*<\/Parameters><\/ChannelStrip><\/RSE>(<ForcedSound>-?\d+<\/ForcedSound>)?/;
-  if (!reTrse.test(xml)) return { gpifXml, patched: false };
-  xml = xml.replace(reTrse, () => patch.trackRse + '<ForcedSound>-1</ForcedSound>' + patch.trackSounds);
-  // 3) Sound automation value -> RSE soundbank path
-  xml = xml.replace(/<!\[CDATA\[Midi\/\d+;Track_0_Initial;Factory\]\]>/g, () => '<![CDATA[' + patch.soundValue + ']]>');
+  let patchedPiano = 0;
+  let trackIndex = -1;
+  const midiConn = (primary, secondary) => `<MidiConnection>\n<Port>0</Port>\n<PrimaryChannel>${primary}</PrimaryChannel>\n<SecondaryChannel>${secondary}</SecondaryChannel>\n<ForeOneChannelPerString>false</ForeOneChannelPerString>\n</MidiConnection>`;
+  xml = xml.replace(/<Track\b[^>]*>[\s\S]*?<\/Track>/g, (trackXml) => {
+    trackIndex++;
+    const cfg = trackConfigs ? (trackConfigs[trackIndex] || {}) : (trackIndex === 0 ? { piano: true } : { piano: false });
+    const isPiano = cfg.piano ?? (trackIndex === 0);
+    let out = trackXml;
+    if (!isPiano) {
+      out = out.replace(/<AutoBrush\s*\/>/g, '').replace(/<UseOneChannelPerString\s*\/>/g, '');
+      if (cfg.primaryChannel != null || cfg.secondaryChannel != null) {
+        out = out.replace(/<MidiConnection>[\s\S]*?<\/MidiConnection>/,
+          () => midiConn(cfg.primaryChannel ?? 0, cfg.secondaryChannel ?? 1));
+      }
+      return out;
+    }
+    // 1) drop the exporter's <Sounds> block (Sound Path Midi/<program>)
+    if (!/<Sounds>(?:(?!<\/Sounds>).)*<\/Sounds>/.test(out)) return out;
+    out = out.replace(/<Sounds>(?:(?!<\/Sounds>).)*<\/Sounds>/, '');
+    // 2) Track RSE: replace alphaTab's bare ChannelStrip with GP's RSE, keep ForcedSound, add Sounds
+    const reTrse = /<RSE><ChannelStrip version="E56"><Parameters>[^<]*<\/Parameters><\/ChannelStrip><\/RSE>(<ForcedSound>-?\d+<\/ForcedSound>)?/;
+    if (!reTrse.test(out)) return out;
+    out = out.replace(reTrse, () => patch.trackRse + '<ForcedSound>-1</ForcedSound>' + patch.trackSounds);
+    // 3) Sound automation value -> RSE soundbank path
+    out = out.replace(/<!\[CDATA\[Midi\/\d+;Track_\d+_Initial;Factory\]\]>/g, () => '<![CDATA[' + patch.soundValue + ']]>');
+    // 5) GP-native files run the RSE engine (<AudioEngineState>RSE</AudioEngineState>)
+    out = out.replace(/<AudioEngineState>[^<]*<\/AudioEngineState>/g, '<AudioEngineState>RSE</AudioEngineState>');
+    // 6) MIDI connection block as in GP's piano template
+    if (patch.midiConnection) {
+      out = out.replace(/<MidiConnection>[\s\S]*?<\/MidiConnection>/,
+        () => midiConn(cfg.primaryChannel ?? 0, cfg.secondaryChannel ?? 1));
+    }
+    // 7) GP's own piano track carries none of alphaTab's stringed-instrument defaults
+    out = out.replace(/<AutoBrush\s*\/>/g, '').replace(/<UseOneChannelPerString\s*\/>/g, '');
+    patchedPiano++;
+    return out;
+  });
+  if (!patchedPiano) return { gpifXml, patched: false };
   // 4) MasterTrack RSE (mastering effects), only if not already present
   const mt = xml.match(/<MasterTrack>[\s\S]*?<\/MasterTrack>/);
   if (mt && !/<RSE>/.test(mt[0])) xml = xml.replace('</MasterTrack>', () => patch.masterRse + '</MasterTrack>');
-  // 5) GP-native files run the RSE engine (<AudioEngineState>RSE</AudioEngineState>); alphaTab writes MIDI
-  xml = xml.replace(/<AudioEngineState>[^<]*<\/AudioEngineState>/, '<AudioEngineState>RSE</AudioEngineState>');
-  // 6) MIDI connection block as in GP's piano template (Port 0, channels 0/1)
-  if (patch.midiConnection) xml = xml.replace(/<MidiConnection>[\s\S]*?<\/MidiConnection>/, () => patch.midiConnection);
-  // 7) GP's own piano track carries none of alphaTab's stringed-instrument defaults
-  //    (AutoBrush / UseOneChannelPerString); drop them so the track matches a GP-created piano track
-  xml = xml.replace(/<AutoBrush\s*\/>/, '').replace(/<UseOneChannelPerString\s*\/>/, '');
-  return { gpifXml: xml, patched: true };
+  return { gpifXml: xml, patched: true, pianoTracks: patchedPiano };
 }
 
 // GP represents empty / simile bars as <Voices>-1 -1 -1 -1</Voices> with no beats. alphaTab always writes a rest beat,

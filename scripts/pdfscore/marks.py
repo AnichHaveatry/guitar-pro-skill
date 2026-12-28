@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 from .atoms import staff_space_for_page
-from .model import _cx, _cy, _h, _staff_box, _staff_for_y, _system_staves, _w, event_ticks, meter_ticks
+from .model import (_bar_staff_names, _cx, _cy, _h, _staff_box, _staff_event_lists,
+                    _staff_for_y, _system_staves, _w, event_ticks, meter_ticks)
 
 
 def _bar_at(model, page, system, x, y, space, x_slack=0.4, y_slack=7):
@@ -14,10 +15,16 @@ def _bar_at(model, page, system, x, y, space, x_slack=0.4, y_slack=7):
 
 
 def _system_for_y(page, y, space, above=7, below=7):
+    best = None
     for i, system in enumerate(page["systems"]):
-        if system["top"]["top"] - above * space < y < system["bot"]["bot"] + below * space:
-            return i
-    return None
+        names, staves = _system_staves(system)
+        top_y, bot_y = staves[0]["top"], staves[-1]["bot"]
+        if not (top_y - above * space < y < bot_y + below * space):
+            continue
+        d = 0.0 if top_y <= y <= bot_y else (top_y - y if y < top_y else y - bot_y)
+        if best is None or d < best[0]:
+            best = (d, i)
+    return best[1] if best else None
 
 
 def _nearest_bar(model, page, system, x, space, slack=2.5):
@@ -32,6 +39,15 @@ def _nearest_bar(model, page, system, x, space, slack=2.5):
 
 
 def _dynamics_staff(system, y):
+    # Dynamics sit below the staff they govern: prefer the nearest staff whose bottom edge is
+    # above the mark; a mark inside a staff belongs to that staff.
+    names, staves = _system_staves(system)
+    inside = [name for name, box in zip(names, staves) if box["top"] - 0.2 * system.get("space", 10) <= y <= box["bot"] + 0.6 * system.get("space", 10)]
+    if inside:
+        return inside[-1]
+    above = [(y - box["bot"], name) for name, box in zip(names, staves) if box["bot"] <= y]
+    if above:
+        return min(above)[1]
     return _staff_for_y(system, y)
 
 
@@ -87,7 +103,7 @@ def _attach_articulations(model, page, atoms, labels, systems, space, warnings):
         if not bar:
             continue
         hit = None
-        for staff in bar["staff"]:
+        for staff in _bar_staff_names(bar):
             for ei, event in enumerate(bar["staff"][staff]):
                 if event["kind"] != "note" or not event.get("notes"):
                     continue
@@ -116,9 +132,14 @@ def _coverage(model, page, system, staff, x0, x1, space):
     for bar in model["bars"]:
         if bar["page"] != page or bar["sys"] != system:
             continue
-        for i, event in enumerate(bar["staff"][staff]):
-            if x0 <= event["x"] <= x1:
-                covered.append({"bar": bar["no"], "event": i})
+        voices = _staff_event_lists(bar, staff)
+        for vi, events in enumerate(voices):
+            for i, event in enumerate(events):
+                if x0 <= event["x"] <= x1:
+                    item = {"bar": bar["no"], "event": i}
+                    if len(voices) > 1:
+                        item["voice"] = vi
+                    covered.append(item)
     return covered
 
 
@@ -149,10 +170,15 @@ def _dims_coverage(model, page, system, staff, x0, x1, space):
     for bar in model["bars"]:
         if bar["page"] != page or bar["sys"] != system:
             continue
-        for i, event in enumerate(bar["staff"][staff]):
-            pos = min((note["cx"] for note in event.get("notes") or []), default=event["x"])
-            if x0 - 0.05 * space <= pos <= x1 + 0.05 * space:
-                covered.append({"bar": bar["no"], "event": i})
+        voices = _staff_event_lists(bar, staff)
+        for vi, events in enumerate(voices):
+            for i, event in enumerate(events):
+                pos = min((note["cx"] for note in event.get("notes") or []), default=event["x"])
+                if x0 - 0.05 * space <= pos <= x1 + 0.05 * space:
+                    item = {"bar": bar["no"], "event": i}
+                    if len(voices) > 1:
+                        item["voice"] = vi
+                    covered.append(item)
     return covered
 
 
@@ -184,11 +210,12 @@ def _double_bars(model, page_data):
     found = set()
     for page in page_data:
         atoms, systems = page["atoms"], page["systems"]
-        space = staff_space_for_page([s for sys in systems for s in (sys["top"], sys["bot"])])
+        space = staff_space_for_page([s for sys in systems for s in _system_staves(sys)[1]])
         verticals = [a for a in atoms if a["op"] in ("B", "S", "s", "b") and a["nc"] == 0 and a["nl"] == 1
                      and _w(a) < space * 0.16 and _h(a) >= space * 8]
         for si, system in enumerate(systems):
-            top, bot = system["top"]["top"], system["bot"]["bot"]
+            sboxes = _system_staves(system)[1]
+            top, bot = sboxes[0]["top"], sboxes[-1]["bot"]
             lines = sorted(a["nx"] for a in verticals if a["ny"] >= top - space * 0.4 and a["xy"] <= bot + space * 0.4)
             for bar in model["bars"]:
                 if bar["page"] != page["number"] or bar["sys"] != si:
@@ -226,19 +253,20 @@ def _next_event_index(bar, staff, x, space):
 
 
 def _bar_anchors(bar, space):
-    # Beat tick -> x range of the visible glyphs starting there, pooled over both staves. Pedal spans
-    # are measured in beats this way: a proportion of the bar's x width lands mid-beat whenever the
-    # horizontal spacing is uneven (engraved scores space beats by their note values, not linearly).
+    # Beat tick -> x range of the visible glyphs starting there, pooled over all staves/voices.
+    # Pedal spans are measured in beats this way: a proportion of the bar's x width lands mid-beat
+    # whenever the horizontal spacing is uneven (engraved scores space beats by their note values).
     groups = {}
-    for staff in [n for n in bar["staff"] if n in ("treble", "bass")] or list(bar["staff"]):
-        tick = 0
-        for event in bar["staff"][staff]:
-            if event["kind"] == "note" and event.get("notes"):
-                x = min(note["cx"] for note in event["notes"])
-            else:
-                x = event["x"] + space * 0.52
-            groups.setdefault(tick, []).append(x)
-            tick += event_ticks(event)
+    for staff in _bar_staff_names(bar):
+        for events in _staff_event_lists(bar, staff):
+            tick = 0
+            for event in events:
+                if event["kind"] == "note" and event.get("notes"):
+                    x = min(note["cx"] for note in event["notes"])
+                else:
+                    x = event["x"] + space * 0.52
+                groups.setdefault(tick, []).append(x)
+                tick += event_ticks(event)
     return [(tick, min(groups[tick]), max(groups[tick])) for tick in sorted(groups)]
 
 
@@ -266,7 +294,7 @@ def extract_marks(model, page_data, rulebook):
     pedal_carry = None
     for page in page_data:
         atoms, systems = page["atoms"], page["systems"]
-        space = staff_space_for_page([s for sys in systems for s in (sys["top"], sys["bot"])])
+        space = staff_space_for_page([s for sys in systems for s in _system_staves(sys)[1]])
         labels = [rulebook.labels_for(a, space) for a in atoms]
         pp_left = {}
         for i, atom in enumerate(atoms):
@@ -357,7 +385,7 @@ def extract_marks(model, page_data, rulebook):
             x0, x1 = digit["nx"] - space, line["xx"] + space
             covered = _coverage(model, page["number"], system, staff, x0, x1, space)
             covered = [ref for ref in covered
-                       if model["bars"][ref["bar"] - 1]["staff"][staff][ref["event"]]["kind"] == "note"]
+                       if _staff_event_lists(model["bars"][ref["bar"] - 1], staff)[ref.get("voice", 0)][ref["event"]]["kind"] == "note"]
             if covered:
                 ottavas.append({"staff": staff, "direction": direction, "beats": covered,
                                 "x0": x0, "x1": x1})
@@ -433,17 +461,17 @@ def extract_marks(model, page_data, rulebook):
                 continue
             best = None
             for si, system in enumerate(systems):
-                names, staves = _system_staves(system)
-                for box in staves:
+                for st, box in zip(*_system_staves(system)):
                     if box["bot"] + 2.4 * space < line["ny"] < box["bot"] + 9.2 * space:
                         d = line["ny"] - box["bot"]
                         if best is None or d < best[0]:
-                            best = (d, si)
+                            best = (d, si, st)
             if best is not None:
-                pedal_lines.append((best[1], line))
+                pedal_lines.append((best[1], line, best[2]))
         seen_pedal_lines = set()
         pedal_lines.sort(key=lambda item: (item[0], item[1]["nx"]))
-        for si, line in pedal_lines:
+        multi_part = any(len(_bar_staff_names(b)) > 2 for b in model["bars"])
+        for si, line, pedal_staff in pedal_lines:
             key = (page["number"], si, round(line["nx"]), round(line["xx"]), round(line["ny"]))
             if key in seen_pedal_lines:
                 continue
@@ -471,12 +499,17 @@ def extract_marks(model, page_data, rulebook):
             r1 = min((total1 if t1 is None else t1) / total1, 0.999)
             if pedal_carry is None:
                 pedal_carry = {"bar": start_bar["no"], "ratio": round(max(0, min(0.999, r0)), 4), "type": "down"}
+                if multi_part:
+                    pedal_carry["staff"] = pedal_staff
             # A line that reaches the system edge without a release hook holds the pedal into the
             # next line: its (parenthesized) Ped. text is a reminder, not a new press.
             has_hook = line["hook"] if line.get("hook") is not None else _has_end_hook(atoms, line, space)
             if has_hook:
                 pedals.append(pedal_carry)
-                pedals.append({"bar": end_bar["no"], "ratio": round(max(0, min(0.999, r1)), 4), "type": "up"})
+                marker = {"bar": end_bar["no"], "ratio": round(max(0, min(0.999, r1)), 4), "type": "up"}
+                if multi_part:
+                    marker["staff"] = pedal_carry.get("staff") or pedal_staff
+                pedals.append(marker)
                 pedal_carry = None
         dashed = [a for a in atoms if a["op"] in ("S", "s") and a["nc"] == 0 and a["nl"] == 1
                   and abs(_h(a)) < 1 and 6 * space <= _w(a) <= 100 * space
@@ -487,8 +520,13 @@ def extract_marks(model, page_data, rulebook):
                 continue
             word_left = _dims_word_left(atoms, line, space)
             x0 = word_left if word_left is not None else line["nx"]
-            dim_staves = ["treble", "bass"] if "treble" in model["bars"][0]["staff"] else []
-            for staff in [n for n in model["bars"][0]["staff"] if n in ("treble", "bass")]:
+            staff_names = _bar_staff_names(model["bars"][0]) if model["bars"] else ["treble", "bass"]
+            if staff_names == ["treble", "bass"]:
+                dim_staves = ["treble", "bass"]
+            else:
+                sysd = systems[system]
+                dim_staves = [_dynamics_staff(sysd, line["ny"])]
+            for staff in dim_staves:
                 covered = _dims_coverage(model, page["number"], system, staff, x0, line["xx"], space)
                 if covered:
                     dims.append({"staff": staff, "type": "decresc", "beats": covered,

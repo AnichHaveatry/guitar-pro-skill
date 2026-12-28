@@ -88,6 +88,32 @@ step('PDF multi-voice model → GP → independent audit', () => {
   return `${verify}; ${audit}`;
 });
 
+step('PDF multi-track (transposing instrument + lyrics) → GP → independent audit', () => {
+  const model = path.join(root, 'examples', 'pdf_score_multitrack.json');
+  const out = path.join(tmp, 'pdf-multitrack.gp');
+  node('scripts/gp_from_pdf_model.mjs', [model, '-o', out]);
+  const verify = node('scripts/gp_verify.mjs', [out]).trim().split('\n')[0];
+  const audit = python('scripts/pdf_gp_audit.py', [out, model]).trim().split('\n')[0];
+  const gpif = readGpContainer(fs.readFileSync(out)).gpifXml;
+  if ((gpif.match(/<Track\b/g) || []).length !== 2) throw new Error('expected 2 tracks');
+  if (!gpif.includes('<Name><![CDATA[Clarinet in Bb]]></Name>')) throw new Error('clarinet track name missing');
+  if (!/<Transpose><Chromatic>10<\/Chromatic><Octave>-1<\/Octave><\/Transpose>/.test(gpif)) {
+    throw new Error('Bb clarinet track Transpose should be chromatic 10 / octave -1');
+  }
+  if ((gpif.match(/<AudioEngineState>RSE<\/AudioEngineState>/g) || []).length !== 1
+      || (gpif.match(/<AudioEngineState>MIDI<\/AudioEngineState>/g) || []).length !== 1) {
+    throw new Error('expected RSE for piano and MIDI for clarinet');
+  }
+  if (!gpif.includes('Hel lo world end') || !gpif.includes('嗨 世界')) throw new Error('lyrics missing');
+  // Written C5 (model 72) on Bb clarinet sounds Bb4 (MIDI 70); TransposedPitch keeps written C5.
+  if (!/<Property name="Midi"><Number>70<\/Number><\/Property>/.test(gpif)
+      || !/<Property name="ConcertPitch"><Pitch><Step>A<\/Step><Accidental>#<\/Accidental><Octave>5<\/Octave><\/Pitch><\/Property>/.test(gpif)
+      || !/<Property name="TransposedPitch"><Pitch><Step>C<\/Step><Accidental\s*\/><Octave>6<\/Octave><\/Pitch><\/Property>/.test(gpif)) {
+    throw new Error('clarinet concert/transposed pitch mismatch');
+  }
+  return `${verify}; ${audit}`;
+});
+
 step('PDF model sections / triplet feel / grace rhythm', () => {
   const model = JSON.parse(fs.readFileSync(path.join(root, 'examples', 'pdf_score_multivoice.json'), 'utf8'));
   model.master = model.master || {};

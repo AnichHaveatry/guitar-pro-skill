@@ -2,12 +2,16 @@
 
 Use the deterministic tools first. Rewrite a parser only after `probe` proves that the source needs a
 new extractor. Two automatic paths share the same commands and model contract: **SMuFL text-layer
-PDFs** (music-font text, e.g. MuseScore 3.x exports) and **fontless vector PDFs with two-staff
-systems**. Scanned pages use the optional Audiveris draft path or the visual workflow below.
+PDFs** (music-font text, e.g. MuseScore 3.x exports) and **fontless vector PDFs** (single-staff,
+two-staff or multi-staff ensemble systems; staves per system are detected once per document and
+braces group staves into parts). Both produce a draft model that can be built into a non-stringed
+single- or multi-track `.gp`. Scanned pages use the optional Audiveris draft path or the visual
+workflow below.
 
 ## Contents
 
 - Pipeline and gates
+- Diagnostics and review tools
 - Gate 0 — scope and a real-player probe
 - Gate 1 — choose the source path
 - SMuFL text-layer path: coverage and limits
@@ -50,6 +54,7 @@ node toolkit/scripts/gp_render_pages.mjs out.gp work/preview/page 1400
 
 # 7. Inspect only flagged source systems, or a small initial sample.
 python -I toolkit/scripts/pdf_transcribe.py overlay work/transcription/score.json --out work/overlays --page 0 --system 0
+python -I toolkit/scripts/pdf_transcribe.py overlay work/transcription/score.json --out work/overlays --bars 8-10 --scale 2
 ```
 
 `extract` writes:
@@ -63,6 +68,25 @@ python -I toolkit/scripts/pdf_transcribe.py overlay work/transcription/score.jso
 | `proposals.json` | Unclassified normalized glyph clusters with source coordinates |
 
 The model contract is in `references/pdf-model-schema.md`.
+
+## Diagnostics and review tools
+
+All commands are relative to the job directory (`python -I toolkit/scripts/pdf_transcribe.py …`):
+
+- `events <model> [--bars 1-4,7] [--staff treble] [--voice N] [--format text|json|csv] [--out FILE]`
+  prints a per-event table with decoded note names/MIDI, durations, ticks, x and lyrics — use it
+  instead of loading `score.json` into the conversation. `--bars` works on `crop` and `overlay` too.
+- `raw <pdf> --out work/raw.json [--page N] [--staves-per-system N]` exports uncropped parser events
+  before trimming, voice splitting and rest padding: SMuFL systems carry raw head/stem/beam/rest
+  events and warnings; fontless bars carry detected atoms/heads/stems before pitch resolution.
+- `crop <model> --out work/crops [--pdf FILE] [--scale 3] [--bars 8-9]` renders one high-resolution
+  PNG per bar using the model's page/system geometry (all staves of the system included).
+- `overlay <model> --out work/overlays [--pdf FILE] [--page N] [--system N] [--bars …] [--scale S]`
+  draws bar numbers, note names (colour per voice), rest and dynamic labels on every staff of the
+  system. Re-run it after editing the model to review the change immediately.
+
+`events`/`crop`/`overlay` read a model; for fontless multi-staff sources pass `--staves-per-system`
+to `probe`/`extract`/`raw`/`crop` when auto-detection is ambiguous.
 
 ### Gate 0 — scope and a real-player probe
 
@@ -90,13 +114,16 @@ Local PASS does not prove Guitar Pro playback.
 - `smufl-text-pdf` (every page has a SMuFL music-font text layer): `extract` reads glyph codes and
   vector geometry (`toolkit/scripts/pdfscore/smufl.py`); continue automatically. Mixed documents fall back to
   the other paths.
-- `fontless-vector`: continue automatically when staves/systems are detected.
+- `fontless-vector`: continue automatically when staves/systems are detected. One to six staves per
+  system are grouped into systems document-wide (not per page), so short pages and multi-staff
+  ensemble scores do not collapse to two-staff pairs; braces at the left edge group staves into
+  parts (`meta.parts`). Supply `--parts-json` to name parts, set `program`/`transposition` or merge
+  groups the brace heuristic misses.
 - `scanned-image`: use the optional OMR draft path below plus visual review. OMR supplies a noisy
   draft, never the unverified answer. The one surveyed TAB-capable OMR package had only about 59%
   full-pitch F1 on a public piano-scan benchmark; Audiveris and oemer do not recognise TAB.
-- `text-or-mixed-pdf` (not SMuFL), missing staves, or single-staff/ensemble layouts: stop the
-  automatic build. Prefer MusicXML when available, otherwise use a targeted extractor or the visual
-  workflow.
+- `text-or-mixed-pdf` (not SMuFL) or missing staves: stop the automatic build. Prefer MusicXML when
+  available, otherwise use a targeted extractor or the visual workflow.
 
 ### SMuFL text-layer path: coverage and limits
 
@@ -105,23 +132,47 @@ tuplets (bracket, beam group, or inferred from the meter); ties and slurs from v
 accidentals from key signature and per-bar state; clefs, keys, time signatures; dynamics `ppp`–`fff`,
 hairpins, ottavas, arpeggios, pedals, fermatas, tempo and text marks; note articulations `staccato`
 and `accent` (`normal`/`heavy`/`tenuto`); `master` repeat start/end, alternate endings, double bars
-and fermatas.
+and fermatas. Same-staff overlapping voices split automatically into two voices (`voices[staff]`)
+when stem up/down plus flexible rests/whole notes balance both sums to the meter; mark entries and
+ties/slurs carry the voice index.
 
 Limits — read the extractor `warnings` first; each is a review item, not a success:
 
-- One voice per staff. When notes overlap in a bar (overfull) shorter events are dropped; underfull
-  bars are padded with rests. Both are warned per bar — check two-voice density bars in the source.
+- Only a two-way split is attempted automatically, and only within one staff. Bars whose voices
+  cross staves, or whose overlap does not balance exactly, fall back to dropping shorter events
+  (overfull) or padding rests (underfull) with a warning per bar — check dense two-voice bars in the
+  source and complete `voices[staff]` from review.
+- A pedal span with no release hook is held to the end of its system (warning), and pedal lines or
+  glyphs are assigned to the system whose bottom staff is directly above them; tempo words and
+  metronome marks belong to the system vertically nearest them (a system-start tempo word over bar 8
+  is not attached to bar 7).
 - Grace beats consume 0 ticks; small rests are ignored; supported dynamics stop at `ppp`–`fff`.
   Articulations other than staccato/accent/tenuto and other unsupported marks go to
   `unsupported_marks`.
-- Unmatched augmentation dots, stems without noteheads, unresolved arcs and endings without a number
-  label are counted in warnings. A mid-bar clef change keeps one clef per bar (`midbar_clefs`); a
-  mid-system key change is kept with a warning.
+- Unmatched augmentation dots, stems without noteheads, unresolved arcs (including curves whose two
+  ends land in different voices, skipped as unsupported) and endings without a number label are
+  counted in warnings. A mid-bar clef change keeps one clef per bar (`midbar_clefs`); a mid-system
+  key change is kept with a warning.
 - `master` is filled automatically here; spot-check repeats and endings against the source when they
   matter.
 
 ### Fontless-vector path: automatic repairs and limits
 
+- Staves per system are detected document-wide: the gap pattern between consecutive staves picks the
+  most likely staff count `k` (2–6), and every page reuses that count so a short page or a 4-staff
+  ensemble page is not mis-paired. `--staves-per-system N` overrides it. Braces (tall narrow curves
+  at the system's left edge) group staves into parts: a braced pair becomes one Piano-style part,
+  unbraced staves become separate parts. Names/programs/transpositions are not inferred — edit
+  `meta.parts` or pass `--parts-json`.
+- Rests with augmentation dots are matched to the rest glyph (one or two dots) like notehead dots.
+- Clefs (`treble`, `bass`, `alto`, `tenor`), key signatures, note pitch lookup, marks, ties/slurs and
+  pedals operate per staff from the system's staff boxes; dynamics/hairpins between staves attach to
+  the nearest staff above/below. Pedal markers on multi-part systems carry a `staff` target.
+- Current limits: only single-voice bars are extracted; overlapping voices on one staff are reported
+  by the tick audit (draft failures are expected and must be fixed in the model or split by hand);
+  fontless slur/tie/section detection remains limited (the 4-staff ensemble fixture still has tick
+  errors and warnings to review before building). Never treat a fontless extraction as accepted until
+  `audit`, `gp_verify` and `pdf_gp_audit` pass.
 - Durations come from beams and flags: single-hook flag (`flag`) = eighth, double-hook flag
   (`flag_sixteenth`) = sixteenth. A chord's stem direction is the side away from the chord centre of
   gravity, decided after all heads are attached (an offset second's lower head must not flip it).
@@ -220,12 +271,14 @@ Resolve in this order:
    detected and stay review work; the SMuFL path fills `master` but is not proof. Renderer-specific
    glyphs and marks without reliable detectors stay warnings. Record them; do not silently invent
    semantics.
-6. **Two voices on one staff.** The automatic paths emit one voice per staff; an independent second
-   voice (a sustained bass under moving notes, melody + accompaniment) shows up as overfull bars
-   (SMuFL trims them with warnings; fontless fails the tick audit). Build a `voices[staff]` model
-   from review (`references/pdf-model-schema.md`). `gp_from_pdf_model.mjs` and `pdf_gp_audit.py`
-   build and audit multi-voice models, including voice-indexed marks and ties; every voice must
-   fill its bar exactly, and a voice missing from a bar is padded with a whole-bar rest
+6. **Two voices on one staff.** The SMuFL path splits a same-staff two-voice bar automatically when
+   stem direction plus flexible rests/whole notes balance both voices to the meter; cross-staff
+   voices and unresolved overlaps still need manual editing. Use `events`/`raw` to compare the
+   extracted voices against the source, then edit `voices[staff]`. The fontless path does not split
+   voices yet (overfull bars fail the tick audit). Build a `voices[staff]` model from review
+   (`references/pdf-model-schema.md`). `gp_from_pdf_model.mjs` and `pdf_gp_audit.py` build and audit
+   multi-voice models, including voice-indexed marks and ties; every voice must fill its bar
+   exactly, and a voice missing from a bar is padded with a whole-bar rest
    (`toolkit/examples/pdf_score_multivoice.json`).
 
 ### Faithful-reading rules
@@ -352,8 +405,9 @@ Require all three local checks:
 
 - model audit: zero tick errors;
 - `gp_verify`: PASS;
-- `pdf_gp_audit`: PASS across both staves, pitches, written/sounding octaves, ties, slurs, dynamics,
-  hairpins, free text, arpeggios (direction and duration), pedals, tempo, directions and
+- `pdf_gp_audit`: PASS across every part staff/track (pitches, written/sounding octaves, clefs,
+  ties, slurs, dynamics, hairpins, free text, arpeggios (direction and duration), pedals, tempo,
+  directions), track count/names/transpositions, RSE vs MIDI engine state, lyrics and
   `String`/`Fret` playback positions.
 
 Generate overlays/previews on demand for flagged systems. A full page-by-page visual reread is a
