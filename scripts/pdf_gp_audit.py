@@ -74,10 +74,7 @@ def audit(gp_path, model):
     notes = {n.get("id"): n for n in root.findall("./Notes/Note")}
     masterbars = root.findall("./MasterBars/MasterBar")
 
-    def beat_ticks(beat):
-        if beat.find("GraceNotes") is not None:
-            return 0
-        rhythm = rhythms[beat.find("Rhythm").get("ref")]
+    def rhythm_ticks(rhythm):
         ticks = DUR_TICKS[rhythm["note"]]
         if rhythm["dots"] == 1:
             ticks = ticks * 3 // 2
@@ -86,6 +83,11 @@ def audit(gp_path, model):
         if rhythm["tuplet"]:
             ticks = ticks * int(rhythm["tuplet"]["den"]) // int(rhythm["tuplet"]["num"])
         return ticks
+
+    def beat_ticks(beat):
+        if beat.find("GraceNotes") is not None:
+            return 0
+        return rhythm_ticks(rhythms[beat.find("Rhythm").get("ref")])
 
     dynamic_at = {(m["bar"], m["staff"], m.get("voice", 0), m["event"]): m["value"] for m in model.get("dynamics", [])}
     hairpin_at = {}
@@ -121,6 +123,13 @@ def audit(gp_path, model):
             direction_expected[item["bar"]].append(("Jump", "Da" + (rest[1:] if rest.startswith("lS") else rest)))
         else:
             errors.append(f"unknown master direction {name} at bar {item['bar']}")
+    section_expected = {}
+    for item in (model.get("master") or {}).get("sections") or []:
+        section_expected[item["bar"]] = (item.get("marker") or "", item.get("text") or "")
+    triplet_expected = {}
+    for item in (model.get("master") or {}).get("tripletFeels") or []:
+        for bar_no in range(item.get("from", 1), item.get("to", len(model["bars"])) + 1):
+            triplet_expected[bar_no] = item["value"]
     stats = defaultdict(int)
     actual_ties = []
     legato_seq = {}
@@ -156,6 +165,14 @@ def audit(gp_path, model):
         if sorted(actual_directions) != sorted(direction_expected.get(expected_bar["no"], [])):
             errors.append(f"bar {expected_bar['no']}: directions {sorted(actual_directions)} != "
                           f"{sorted(direction_expected.get(expected_bar['no'], []))}")
+        section_el = masterbar.find("Section")
+        actual_section = (text(section_el, "Letter", ""), text(section_el, "Text", "")) if section_el is not None else None
+        if actual_section != section_expected.get(expected_bar["no"]):
+            errors.append(f"bar {expected_bar['no']}: section {actual_section} != {section_expected.get(expected_bar['no'])}")
+        actual_feel = text(masterbar, "TripletFeel", "NoTripletFeel")
+        want_feel = triplet_expected.get(expected_bar["no"], "NoTripletFeel")
+        if actual_feel != want_feel:
+            errors.append(f"bar {expected_bar['no']}: triplet feel {actual_feel} != {want_feel}")
         bar_ids = text(masterbar, "Bars", "").split()
         if len(bar_ids) != 2:
             errors.append(f"bar {expected_bar['no']}: expected two staff bars, got {bar_ids}")
@@ -208,6 +225,13 @@ def audit(gp_path, model):
                             errors.append(f"{vlabel} beat {event_index}: unexpected tuplet")
                     if (beat.find("GraceNotes") is not None) != bool(event.get("grace")):
                         errors.append(f"{vlabel} beat {event_index}: grace mismatch")
+                    if event.get("grace"):
+                        principal = expected_events[event_index + 1] if event_index + 1 < len(expected_events) else None
+                        pticks = model_ticks(principal) if principal is not None and not principal.get("grace") else None
+                        gticks = rhythm_ticks(rhythm)
+                        if pticks is not None and gticks >= pticks:
+                            errors.append(f"{vlabel} beat {event_index}: grace rhythm {rhythm['note']} ({gticks} ticks) not shorter than principal ({pticks})")
+                        stats["graces"] = stats.get("graces", 0) + 1
                     note_ids = [nid for nid in text(beat, "Notes", "").split() if nid]
                     direction = ottava_at.get((expected_bar["no"], staff, voice_index, event_index))
                     shift = 12 if direction == "up" else -12 if direction == "down" else 0
@@ -403,7 +427,8 @@ def audit(gp_path, model):
     return {"pass": not errors, "errors": errors, "warnings": warnings, "stats": dict(stats),
             "ties": len(actual_ties), "slurs": len(actual_slurs), "pedal_markers": len(actual_pedals),
             "tempo_marks": len(actual_tempos),
-            "directions": sum(len(v) for v in direction_expected.values())}
+            "directions": sum(len(v) for v in direction_expected.values()),
+            "sections": len(section_expected), "triplet_feel_bars": len(triplet_expected)}
 
 
 def main():

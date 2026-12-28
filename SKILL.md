@@ -53,9 +53,11 @@ script table lists files relative to the skill root (`scripts/…`).
   `references/fretboard-fingering.md`); that changes no pitch. Octave / clef problems (a melody out
   of guitar range, a 8va clef) are resolved with the user before changing the sounding octave.
 - **Arrange for guitar** (改成吉他谱 / 编成独奏 / 改编): only when the user asks for an arrangement.
-  Then rework the texture for the chosen instrument/style and use its idiomatic techniques (bends,
-  slides, hammer-on/pull-off, palm mute, let ring, harmonics, arpeggio, brush …): Workflow E and
-  `references/arranging-rules.md`.
+  Keep the source material: default adds no flourishes/techniques (no bends, slides, harmonics,
+  accents …) and never changes pitch except octave shifts forced by the guitar range (whole piece
+  first, then the coherent phrase around any residual note); for a piano score drop the
+  accompaniment (lower) staff when appropriate and choose fingerings by guitar hand shapes.
+  Workflow E and `references/arranging-rules.md`.
 - If the request is ambiguous, ask which of the two the user wants instead of guessing.
 
 Scripts live in `scripts/` (resolve relative to this SKILL.md); in a job run them from `<job-dir>`
@@ -87,7 +89,7 @@ file is done. `PASS` means the re-parsed `.gp` matches the intended IR event-by-
 | `references/ir-schema.md` | writing or editing IR JSON — fields, allowed values, validation rules |
 | `references/techniques.md` | adding a technique to an IR beat/note, or looking up an IR ↔ alphaTex ↔ GPIF mapping, the arpeggio duration scale, or alphaTab model notes |
 | `references/fretboard-fingering.md` | placing notes on strings/frets — clef/octave traps, fingering shapes, chord grips, fret limits |
-| `references/arranging-rules.md` | arranging a score for guitar (Workflow E): instrument/style choice, playability limits, solo fingerstyle |
+| `references/arranging-rules.md` | arranging a score for guitar (Workflow E): default no added flourishes, octave policy, instrument/style choice, playability limits, piano-to-guitar recipe |
 | `references/gpif-quirks.md` | GPIF / exporter-level facts: piano tracks and RSE playback, drum-kit tracks, GP8 container entries & BinaryStylesheet, canonical bend shapes, tempo-text order, preview rendering |
 | `references/notation-marks.md` | GPIF XML + alphaTab API for expressive marks: dynamics, accents, hairpins, 8va, fermatas, pedals, tempo value scale, clef/key/time changes, what GP adds on re-save |
 | `references/pdf-transcription.md` | PDF/image transcription workflow: source routing, gates, faithful-reading rules (pedals, dynamics, arpeggios, credits), rule evolution |
@@ -150,16 +152,20 @@ the source file used RSE/audio.
 
 ## Workflow E — arrange a score for guitar (make it playable)
 
-1. **Read `references/arranging-rules.md` first** — it is the only arranging rule set: the
-   "Ask first" questions (instrument/tone/style before writing a note), range and tuning, left
-   hand, right hand and texture, technique choices, string/fret mapping, the review loop, and the
-   solo-fingerstyle recipe for a piano score. If the user cannot answer, state your assumption.
+1. **Read `references/arranging-rules.md` first** — it is the only arranging rule set: the "Ask
+   first" questions (instrument/tone/style before writing a note), the default "keep the source,
+   no added flourishes" rule, the octave-change policy (whole piece first, then the coherent
+   phrase around residual out-of-range notes), range/tuning, left hand, right hand, technique
+   choices (only when asked), string/fret mapping, the review loop, and the piano-score recipe
+   (drop the accompaniment staff, fingering-first DP). If the user cannot answer, state your
+   assumption.
 2. Place the notes with `references/fretboard-fingering.md` (fingering shapes, chord grips) as those
    rules direct.
 3. After writing the IR: `gp_compile` (must report `PASS`), then `gp_verify --render preview.svg`
    and read the preview (string jumps, chord shapes, high frets per the limits in
    `references/fretboard-fingering.md`).
-4. Report what was changed (octave shifts, dropped voices, added techniques).
+4. Report what was changed (global/local octave shifts, dropped staves/voices, any techniques the
+   user asked for).
 
 ## Workflow F — non-stringed (piano) tracks
 
@@ -170,7 +176,11 @@ layout and why the `Tuning` property must never be removed.
 1. For a `guitar-pro-pdf-score/1` model, run `gp_from_pdf_model.mjs`, then `gp_verify` and
    `pdf_gp_audit`. A model may put several voices on one staff (`bar.voices[staff]`); builder and
    audit handle them (schema in `references/pdf-model-schema.md`), while the automatic PDF
-   extractors emit one voice per staff. To build manually instead, use the alphaTab object model (one track, two staves:
+   extractors emit one voice per staff. The builder also writes master sections
+   (`master.sections`) and triplet swing (`master.tripletFeels`) and shortens grace beats' rhythm
+   to a 32nd/64th so they print shorter than their principal note; leave stem direction unset
+   (`beat.preferredBeamDirection`) so Guitar Pro decides stems itself. To build manually instead,
+   use the alphaTab object model (one track, two staves:
    treble `Clef.G2`, bass `Clef.F4`, `showStandardNotation = true`, `showTablature = false`; notes as
    non-stringed notes, see `references/techniques.md` → alphaTab model notes), call
    `score.finish(settings)`, export with `Gp7Exporter`, then run

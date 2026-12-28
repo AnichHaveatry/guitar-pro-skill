@@ -72,7 +72,7 @@ fret 4/5/6 (fret 4 also has `slideIn: "below"`), and `slideOut: "up"` on fret 7.
 | Brush up / down | `Properties/Property Brush/Direction` + `XProperty 687935489` (duration ticks), `687935490` = 1 | `brush: "up"\|"down"`, `brushDur` (alphaTab scale) | `{bu 30}` / `{bd}` |
 | Dynamic | `<Dynamic>MF</Dynamic>` | `dynamic: "mf"` | `{dy mf}` (alphaTab default is `f`, so the compiler always emits it) |
 | Simile | `Bar/SimileMark Simple` + `Voices -1 -1 -1 -1` | `simile: "simple"`, `voices: []` | not expressible → set on the alphaTab model and strip beats from the GPIF |
-| Triplet feel | `MasterBar/TripletFeel Triplet16th` | `tripletFeel: "triplet16th"` | set on the alphaTab model (`MasterBar.tripletFeel`) |
+| Triplet feel | `MasterBar/TripletFeel Triplet16th` | `tripletFeel: "triplet16th"` | set on the alphaTab model (`MasterBar.tripletFeel`); `Triplet16th` = 16th swing (two 16ths = triplet eighth+sixteenth), `Triplet8th` = 8th swing |
 
 ### Arpeggio direction and duration scale
 

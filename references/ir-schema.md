@@ -31,6 +31,8 @@ Only the fields listed here are understood; unknown fields are ignored.
 | `tuning` | array of MIDI ints, low → high | standard guitar `[40,45,50,55,59,64]` = E2 A2 D3 G3 B3 E4; 7-string adds a low B (35) at the front; drop D lowers index 0 to 38. Non-stringed (piano) tracks read from GP keep the tuning GP stores on their staves (guitar on the treble staff, 5-string bass on the bass staff) — see `gpif-quirks.md` |
 | `capo` | integer | fret number of capo (0 = none); sounding MIDI = `tuning[nStrings - string] + fret + capo` |
 | `fretCount` | integer | frets on the instrument (default 24; 22 on many guitars) |
+| `showStandardNotation` | boolean, optional | `false` hides the standard-notation staff (TAB-only score); default shown |
+| `showTablature` | boolean, optional | `false` hides the TAB staff; default shown |
 | `bars` | array | one entry per bar, including empty / simile bars |
 
 ## Bar
@@ -39,7 +41,7 @@ Only the fields listed here are understood; unknown fields are ignored.
 | --- | --- | --- |
 | `time` | string `"N/D"` | e.g. `"4/4"`, `"3/4"`, `"6/8"`, `"7/8"` |
 | `key` | string | major `"C" "G" "D" "A" "E" "B" "F#" "C#" "F" "Bb" "Eb" "Ab" "Db" "Gb" "Cb"`; minor appends `m` (`"Am"`, `"C#m"`, `"Bb"` is major, `"Bbm"` minor) |
-| `tripletFeel` | string, optional | `triplet8th` `triplet16th` `dotted8th` `dotted16th` `scottish8th` `scottish16th`; omit for straight |
+| `tripletFeel` | string, optional | `triplet8th` `triplet16th` `dotted8th` `dotted16th` `scottish8th` `scottish16th`; omit for straight. `triplet16th` = 16th-note swing (a pair of 16ths played as triplet eighth + sixteenth; printed as two 16ths with a triplet bracket), `triplet8th` = 8th-note swing |
 | `simile` | string, optional | `"simple"` = repeat previous bar (`firstOfDouble` / `secondOfDouble` also read from files); keep `voices: []` |
 | `voices` | array of beat arrays | `[[beat, ...]]`; voice 1 first; an empty / simile bar has `[]` |
 

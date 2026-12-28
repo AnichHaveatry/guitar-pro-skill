@@ -26,6 +26,9 @@ guitar tracks.
 | Key change | `<MasterBar><Key><AccidentalCount>-5</AccidentalCount><Mode>Major</Mode><TransposeAs>Flats</TransposeAs></Key>` | `bar.keySignature = M.KeySignature.Db` (set after bars exist) |
 | Tie | `<Note><Tie origin="true|false" destination="true|false"/>` | `note.tieDestination / isTieDestination / tieOrigin` |
 | Dotted whole in 12/8 | `<Rhythm><NoteValue>Whole</NoteValue><AugmentationDot count="1"/></Rhythm>` | `beat.duration = Whole; beat.dots = 1` (5760 ticks) |
+| Section / rehearsal letter | `<MasterBar>…<Section><Letter>A</Letter><Text>…</Text></Section>` | `masterBar.section = new M.Section(); section.marker = 'A'; section.text = ''` |
+| Triplet feel (swing) | `<MasterBar>…<TripletFeel>Triplet16th</TripletFeel>` | `masterBar.tripletFeel = M.TripletFeel.Triplet16th` (`Triplet8th`, `Triplet16th`, `Dotted8th`, …) |
+| Stem direction (auto) | omit `TransposedPitchStemOrientation`; `ConcertPitchStemOrientation` `Undefined` | leave `beat.preferredBeamDirection` unset — see “Voices, stems, sections and swing” |
 
 ## Dynamics
 
@@ -232,6 +235,30 @@ tempo automation.
   `<TransposeAs>Flats|Sharps</TransposeAs>` — see `gpif-quirks.md`.
 - Time: `<MasterBar><Time>12/8</Time>`; alphaTab `mb.timeSignatureNumerator/Denominator`.
   Changing the meter changes the bar capacity: quarter 960 ticks → 12/8 = 5760, 4/4 = 3840.
+
+## Voices, stems, sections and swing
+
+- **Voice order**: standard engraving puts the upper voice in voice 1 and the lower voice in
+  voice 2 on a shared staff (MuseScore voices 1 & 3 have stems up, 2 & 4 down). For three or more
+  voices number them top to bottom by register (median pitch). A transcription must choose voices
+  by pitch register / source stem direction, never by the order events appear in time: a melody
+  that starts after a rest is still voice 1; a new sustained lower line is voice 2.
+- **Stems — leave them to Guitar Pro.** alphaTab's `Gp7Exporter` writes
+  `<TransposedPitchStemOrientation>` (and `<UserTransposedPitchStemOrientation>`) only when
+  `beat.preferredBeamDirection` is set (`0` Upward, `1` Downward); when it is left unset the
+  elements are absent, `<ConcertPitchStemOrientation>` stays `Undefined`, and Guitar Pro chooses
+  stems/beams automatically per voice and chord. Do not set `preferredBeamDirection` or write stem
+  orientation elements to “fix” stems: an override forces every marked beat (e.g. all stems up,
+  chords overlapping) and looks worse than GP's automatic stemming. GP writes
+  `TransposedPitchStemOrientation` itself when it re-saves a file.
+- **Section / rehearsal mark**: `<MasterBar><Section><Letter>A</Letter><Text>…</Text></Section>`
+  positions the letter above the barline that starts that bar; `letter` holds `Intro`, `A`, `B` …
+- **Triplet feel is swing, not a tuplet**: it changes playback/interpretation of the written
+  subdivisions (`<TripletFeel>` on the `MasterBar`, value persists over following bars until
+  changed). `Triplet16th` = 16th-note swing: a pair of written 16ths plays long–short as a triplet
+  eighth + sixteenth — the source prints two 16ths with a triplet bracket shaping `[eighth +
+  sixteenth]`. `Triplet8th` is 8th-note swing (pairs of 8ths as triplet quarter + eighth). Read the
+  printed bracket to pick the value; `Triplet8th` on 16th-note material is wrong.
 
 ## Guitar Pro 8 GUI reference (observed on a live Windows GP 8.1.x session)
 

@@ -4,7 +4,9 @@ Choosing `string`/`fret` is a decision separate from the music: the same notes c
 many places on the neck. Pick by **fingering shape** — which strings the fingers hold at which
 frets — and let the numeric position follow. A **faithful transcription** only chooses positions
 (pitch, rhythm, voices and marks stay as in the source — no added techniques). An **arrangement**
-may also change octave, texture and add guitar techniques (see `arranging-rules.md`). This file
+keeps the source material too: no added flourishes by default; octave changes only when the range
+does not fit (whole piece first, then the coherent phrase around residual notes) and techniques
+only when the user asks (see `arranging-rules.md`). This file
 covers both: `string` is the IR string number, 1 = highest (E4), 6 = lowest (E2).
 
 ## Contents
@@ -41,9 +43,11 @@ above `fretCount` is unplayable.
   the top strings, the sheet cannot be played at that octave on the instrument.
   Example: a melody written D4–A5 under a treble‑8va clef sounds D5–A6 → the top note A6 needs
   fret 29 on string 1 and most notes sit at frets 10–29 on one string only.
-- In that case **stop and tell the user** (give the options: play at written pitch D4–A5 →
-  10th-position box, frets 10–17; or an octave lower → open-position shapes). Never silently
-  transpose a transcription.
+- In that case **stop and tell the user** for a transcription (give the options: play at written
+  pitch D4–A5 → 10th-position box, frets 10–17; or an octave lower → open-position shapes). Never
+  silently transpose a transcription. In an arrangement, follow the octave policy in
+  `arranging-rules.md` (whole-piece octave shift first, then the coherent phrase around any
+  residual out-of-range notes) and state the shifts.
 - Writing the choice into a GP file: sounding pitch is the IR `midi`. A guitar track exported by
   alphaTab has display transposition −1 octave (`<Transpose><Octave>-1</Octave>`) so the staff
   shows sounding+12. To display the notes exactly as a plain (non-guitar) treble staff would —

@@ -545,6 +545,8 @@ export function patchScoreModel(score, ir) {
     const staff = tr.staves[0];
     staff.capo = clampInt(itr.capo, 0);
     staff.fretCount = clampInt(itr.fretCount ?? 24, 24);
+    if (itr.showStandardNotation != null) staff.showStandardNotation = !!itr.showStandardNotation;
+    if (itr.showTablature != null) staff.showTablature = !!itr.showTablature;
     for (let bi = 0; bi < itr.bars.length; bi++) {
       const ib = itr.bars[bi], mb = score.masterBars[bi], bar = staff.bars[bi];
       if (!mb || !bar) throw new Error(`Bar ${bi + 1}: alphaTex produced ${score.masterBars.length} bars, IR has ${itr.bars.length}`);

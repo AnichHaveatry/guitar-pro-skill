@@ -88,6 +88,25 @@ step('PDF multi-voice model → GP → independent audit', () => {
   return `${verify}; ${audit}`;
 });
 
+step('PDF model sections / triplet feel / grace rhythm', () => {
+  const model = JSON.parse(fs.readFileSync(path.join(root, 'examples', 'pdf_score_multivoice.json'), 'utf8'));
+  model.master = model.master || {};
+  model.master.sections = [{ bar: 1, marker: 'A', text: '' }, { bar: 2, marker: 'B', text: 'Coda' }];
+  model.master.tripletFeels = [{ from: 1, to: 2, value: 'Triplet16th' }];
+  const first = model.bars[0].voices.treble[0];
+  first.splice(0, 0, { ...first[0], dur: '16th', dots: 0, grace: true });
+  const mpath = path.join(tmp, 'pdf-swing.json');
+  fs.writeFileSync(mpath, JSON.stringify(model));
+  const out = path.join(tmp, 'pdf-swing.gp');
+  node('scripts/gp_from_pdf_model.mjs', [mpath, '-o', out]);
+  const verify = node('scripts/gp_verify.mjs', [out]).trim().split('\n')[0];
+  const audit = python('scripts/pdf_gp_audit.py', [out, mpath]).trim().split('\n')[0];
+  const gpif = readGpContainer(fs.readFileSync(out)).gpifXml;
+  if ((gpif.match(/<TripletFeel>Triplet16th<\/TripletFeel>/g) || []).length !== 2) throw new Error('Triplet16th not written on both bars');
+  if (!gpif.includes('<Letter><![CDATA[A]]></Letter>') || !gpif.includes('<Text><![CDATA[Coda]]></Text>')) throw new Error('sections missing');
+  return `${verify}; ${audit}`;
+});
+
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(failed ? `SMOKE FAILED (${failed})` : 'SMOKE PASS');
 process.exit(failed ? 1 : 0);

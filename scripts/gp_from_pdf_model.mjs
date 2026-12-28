@@ -301,6 +301,24 @@ for (const item of master.fermatas || []) {
   fermata.length = 0.5;
   score.masterBars[item.bar - 1].addFermata(item.offset || 0, fermata);
 }
+let sectionCount = 0;
+for (const item of master.sections || []) {
+  if (!(item.bar >= 1 && item.bar <= score.masterBars.length)) throw new Error(`Section bar out of range: ${JSON.stringify(item)}`);
+  const section = new M.Section();
+  section.marker = item.marker ?? '';
+  section.text = item.text ?? '';
+  score.masterBars[item.bar - 1].section = section;
+  sectionCount++;
+}
+let tripletFeelBars = 0;
+for (const item of master.tripletFeels || []) {
+  const value = M.TripletFeel[item.value];
+  if (value === undefined) throw new Error(`Unknown triplet feel "${item.value}"`);
+  for (let bar = item.from ?? 1; bar <= (item.to ?? score.masterBars.length); bar++) {
+    score.masterBars[bar - 1].tripletFeel = value;
+    tripletFeelBars++;
+  }
+}
 
 // Source spelling: alphaTab spells every pitch from the key signature, so notes the source writes
 // enharmonically (B#, E#, F##, ...) come out as C, F, G. Rewrite ConcertPitch/TransposedPitch of every
@@ -380,20 +398,79 @@ function patchModelSpelling(xml, model) {
   return { xml: out, respelled };
 }
 
+// alphaTab gives a grace beat the visual duration of a full eighth (its automatic grace-group
+// fallback), which prints longer than a sixteenth principal. Point every grace beat at a 32nd
+// rhythm (shorter than its principal) so the grace reads like an acciaccatura.
+function patchGraceRhythm(xml) {
+  const rhythms = new Map();
+  for (const m of xml.matchAll(/<Rhythm id="(\d+)">([\s\S]*?)<\/Rhythm>/g)) {
+    const nv = (/<NoteValue>([^<]+)<\/NoteValue>/.exec(m[2]) || [])[1];
+    const dots = Number((/<AugmentationDot count="(\d+)"/.exec(m[2]) || [])[1] || 0);
+    rhythms.set(m[1], { nv, dots });
+  }
+  const NV_TICKS = { Whole: 3840, Half: 1920, Quarter: 960, Eighth: 480, '16th': 240, '32nd': 120, '64th': 60 };
+  const ticksOfRhythm = (id) => {
+    const r = rhythms.get(id);
+    if (!r) return null;
+    let t = NV_TICKS[r.nv];
+    if (t === undefined) return null;
+    let add = t;
+    for (let i = 0; i < r.dots; i++) { add /= 2; t += add; }
+    return t;
+  };
+  const beats = new Map();
+  for (const m of xml.matchAll(/<Beat id="(\d+)">([\s\S]*?)<\/Beat>/g)) beats.set(m[1], m[2]);
+  const isGrace = (body) => /<GraceNotes>/.test(body);
+  const rhythmOf = (body) => { const m = /<Rhythm ref="(\d+)"\s*\/>/.exec(body); return m ? m[1] : null; };
+  const ensureRhythm = (name) => {
+    for (const [id, r] of rhythms) if (r.nv === name && r.dots === 0) return id;
+    let maxId = -1;
+    for (const id of rhythms.keys()) maxId = Math.max(maxId, Number(id));
+    const id = String(maxId + 1);
+    xml = xml.replace('</Rhythms>', `<Rhythm id="${id}"><NoteValue>${name}</NoteValue></Rhythm></Rhythms>`);
+    rhythms.set(id, { nv: name, dots: 0 });
+    return id;
+  };
+  const edits = new Map();
+  for (const m of xml.matchAll(/<Voice id="\d+">\s*<Beats>([^<]*)<\/Beats>/g)) {
+    const ids = m[1].trim().split(/\s+/).filter(Boolean);
+    for (let i = 0; i < ids.length; i++) {
+      const body = beats.get(ids[i]);
+      if (!body || !isGrace(body)) continue;
+      const principal = i + 1 < ids.length ? beats.get(ids[i + 1]) : null;
+      const pTicks = principal ? ticksOfRhythm(rhythmOf(principal)) : null;
+      const target = pTicks !== null && pTicks <= 60 ? '64th' : '32nd';
+      const curTicks = ticksOfRhythm(rhythmOf(body));
+      if (curTicks !== null && pTicks !== null && curTicks < pTicks) continue;
+      edits.set(ids[i], ensureRhythm(target));
+    }
+  }
+  let patched = 0;
+  for (const [beatId, rId] of edits) {
+    const re = new RegExp(`(<Beat id="${beatId}">[\\s\\S]*?<Rhythm ref=")\\d+(")`);
+    if (re.test(xml)) {
+      xml = xml.replace(re, `$1${rId}$2`);
+      patched++;
+    }
+  }
+  return { xml, patched };
+}
+
 score.finish(settings);
 let bytes = new alphaTab.exporter.Gp7Exporter().export(score, settings);
 const { entries, gpifName, gpifXml } = readGpContainer(bytes);
 const processed = postProcessGpif(gpifXml, null);
 const piano = postProcessPianoGpif(processed);
 const spelled = patchModelSpelling(piano.gpifXml, model);
-const rse = applyGpRsePatch(spelled.xml);
+const graced = patchGraceRhythm(spelled.xml);
+const rse = applyGpRsePatch(graced.xml);
 entries[gpifName] = new TextEncoder().encode(rse.gpifXml);
 bytes = writeGpContainer(entries);
 fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
 fs.writeFileSync(out, bytes);
 console.log(JSON.stringify({ output: out, bytes: bytes.length, bars: model.bars.length,
   notes: noteRefs.size ? [...noteRefs.values()].reduce((sum, refs) => sum + refs.length, 0) : 0,
-  ties: tieCount, slurs: slurCount, slursSkipped, directions: directionCount, pedalMarkers: pedalCount, freeText: freeTextAt.size,
-  stavesTuned: piano.tuned, respelled: spelled.respelled, arpeggioDirectionsUnknown, rsePatched: rse.patched }));
+  ties: tieCount, slurs: slurCount, slursSkipped, directions: directionCount, sections: sectionCount, tripletFeelBars, pedalMarkers: pedalCount, freeText: freeTextAt.size,
+  stavesTuned: piano.tuned, respelled: spelled.respelled, graceRhythmsPatched: graced.patched, arpeggioDirectionsUnknown, rsePatched: rse.patched }));
 if (arpeggioDirectionsUnknown) console.warn(`WARN: ${arpeggioDirectionsUnknown} arpeggio directions default to up; review in the source and Guitar Pro`);
 if (slursSkipped) console.warn(`WARN: ${slursSkipped} slur(s) without resolved endpoints were not written (${JSON.stringify((model.slurs || []).filter(s => !(s.from_bar && s.to_bar)).slice(0, 4))})`);

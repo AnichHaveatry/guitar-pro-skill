@@ -63,7 +63,11 @@ the GPIF `<Score>` element; whatever the source prints is passed in, absent fiel
   not change extracted MIDI pitches.
 - Duration values: `whole`, `half`, `quarter`, `eighth`, `16th`, `32nd`, `64th`.
 - `dots` is 0, 1 or 2. Optional `tuplet` is `[numerator, denominator]`; ticks multiply by den/num.
-- `grace: true` makes the event consume zero ticks. `kind` is `note` or `rest`.
+- `grace: true` makes the event consume zero ticks. `kind` is `note` or `rest`. A grace beat's own
+  `dur` is not written literally: alphaTab's exporter would store every grace beat with an eighth
+  rhythm, which prints longer than a 16th principal. The builder rewrites each grace beat's rhythm
+  to a 32nd (64th when the principal is a 64th or shorter) so the printed grace is always shorter
+  than the note it decorates; the audit checks this (`grace rhythm < principal ticks`).
 - Note `midi` is the **written pitch before ottava**. `name` is for review; the builder uses MIDI.
   `clef`, accidental and atom evidence may be retained for diagnostics. When the source prints a
   letter/accidental, keep `letter` (`C`..`B`), `acc` (-2..2) and `oct` so the builder can rewrite the
@@ -124,6 +128,15 @@ rest; prove it against the source.
   Tempo text order). If absent, the builder uses 120 with a warning; prefer an explicit value.
 - `master`: optional `repeatStart: [bar]`, `repeatEnd: [{bar, count}]`,
   `alternateEndings: [{bar, value}]`, `doubleBars: [bar]`,
+  `sections: [{bar, marker, text}]` (rehearsal/section letters such as `A`, `B`, `Intro`: `marker`
+  is the printed letter, `text` an optional label; the builder sets `masterBar.section` and the
+  audit compares GPIF `<Section><Letter>…</Letter><Text>…</Text></Section>`),
+  `tripletFeels: [{from, to, value}]` (inclusive bar range on one swing feel: `value` is an
+  alphaTab `TripletFeel` name — `Triplet8th` for 8th-note swing, `Triplet16th` for 16th-note swing,
+  `Dotted8th`, `Dotted16th`, `Scottish8th`, `Scottish16th`. Read the printed symbol, not the bar's
+  subdivision: two 16ths under a triplet bracket engraved as triplet `[eighth + sixteenth]` is
+  16th swing = `Triplet16th`, not `Triplet8th`; the builder writes `<TripletFeel>` on every bar in
+  the range and the audit compares each bar's GPIF value),
   `fermatas: [{bar, type, offset}]` (where `type` is `Short`/`Medium`/`Long` and `offset` is the tick
   from the start of the bar to the event carrying the fermata, quarter = 960), and
   `directions: [{bar, direction}]` for jumps and navigation markers. `direction` is an alphaTab
