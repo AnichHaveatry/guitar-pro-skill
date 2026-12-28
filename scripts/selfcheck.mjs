@@ -63,11 +63,11 @@ step('PDF model → GP → independent audit', () => {
   node('scripts/gp_from_pdf_model.mjs', [model, '-o', out]);
   const verify = node('scripts/gp_verify.mjs', [out]).trim().split('\n')[0];
   const audit = python('scripts/pdf_gp_audit.py', [out, model]).trim().split('\n')[0];
-  // Bar 1 bass holds a half-note chord and bar 2 bass a whole-note one: half the tick value is
-  // capped at GP's maximum, so both store 480 (a whole note would otherwise give 960).
+  // Bar 1 bass holds a half-note chord and bar 2 bass a whole-note one: the roll lasts a quarter of
+  // the note value (half chord 1920 ticks → alphaTab 480 → GP 240; whole chord 3840 → 960 → GP 480).
   const gpif = readGpContainer(fs.readFileSync(out)).gpifXml;
   const arpDur = [...gpif.matchAll(/<XProperty id="687931393">\s*<Int>(-?\d+)<\/Int><\/XProperty>/g)].map(m => Number(m[1]));
-  if (arpDur.length !== 2 || arpDur.some(d => d !== 480)) throw new Error(`arpeggio durations ${arpDur.join(', ')} (want 480, 480)`);
+  if (arpDur.length !== 2 || arpDur[0] !== 240 || arpDur[1] !== 480) throw new Error(`arpeggio durations ${arpDur.join(', ')} (want 240, 480)`);
   return `${verify}; ${audit}`;
 });
 
@@ -104,6 +104,30 @@ step('PDF model sections / triplet feel / grace rhythm', () => {
   const gpif = readGpContainer(fs.readFileSync(out)).gpifXml;
   if ((gpif.match(/<TripletFeel>Triplet16th<\/TripletFeel>/g) || []).length !== 2) throw new Error('Triplet16th not written on both bars');
   if (!gpif.includes('<Letter><![CDATA[A]]></Letter>') || !gpif.includes('<Text><![CDATA[Coda]]></Text>')) throw new Error('sections missing');
+  return `${verify}; ${audit}`;
+});
+
+step('PDF tempo note value / mid-bar tempo', () => {
+  const model = JSON.parse(fs.readFileSync(path.join(root, 'examples', 'pdf_score_multivoice.json'), 'utf8'));
+  model.tempo = [
+    { bar: 1, bpm: 112, note: 'eighth', text: 'Larghetto' },
+    { bar: 2, bpm: 40, ratio: 0.5, text: 'Grave' },
+  ];
+  const mpath = path.join(tmp, 'pdf-tempo.json');
+  fs.writeFileSync(mpath, JSON.stringify(model));
+  const out = path.join(tmp, 'pdf-tempo.gp');
+  node('scripts/gp_from_pdf_model.mjs', [mpath, '-o', out]);
+  const verify = node('scripts/gp_verify.mjs', [out]).trim().split('\n')[0];
+  const audit = python('scripts/pdf_gp_audit.py', [out, mpath]).trim().split('\n')[0];
+  const gpif = readGpContainer(fs.readFileSync(out)).gpifXml;
+  const automations = [...gpif.matchAll(/<Automation><Type>Tempo[\s\S]*?<\/Automation>/g)].map(m => m[0]);
+  if (automations.length !== 2) throw new Error(`tempo automations ${automations.length} (want 2)`);
+  if (!/<Position>0<\/Position>[\s\S]*?<Text><!\[CDATA\[Larghetto\]\]><\/Text><Value>112 1<\/Value>/.test(automations[0])) {
+    throw new Error(`eighth-note tempo must be written as <Value>112 1</Value>: ${automations[0]}`);
+  }
+  if (!/<Position>0\.5<\/Position>[\s\S]*?<Value>40 2<\/Value>/.test(automations[1])) {
+    throw new Error(`mid-bar tempo position/value missing: ${automations[1]}`);
+  }
   return `${verify}; ${audit}`;
 });
 

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from .atoms import staff_space_for_page
-from .model import _cx, _cy, _h, _staff_for_y, _w, event_ticks, meter_ticks
+from .model import _cx, _cy, _h, _staff_box, _staff_for_y, _system_staves, _w, event_ticks, meter_ticks
 
 
 def _bar_at(model, page, system, x, y, space, x_slack=0.4, y_slack=7):
@@ -32,7 +32,7 @@ def _nearest_bar(model, page, system, x, space, slack=2.5):
 
 
 def _dynamics_staff(system, y):
-    return "treble" if y < system["bot"]["top"] else "bass"
+    return _staff_for_y(system, y)
 
 
 def _event_index(bar, staff, x, space):
@@ -87,7 +87,7 @@ def _attach_articulations(model, page, atoms, labels, systems, space, warnings):
         if not bar:
             continue
         hit = None
-        for staff in ("treble", "bass"):
+        for staff in bar["staff"]:
             for ei, event in enumerate(bar["staff"][staff]):
                 if event["kind"] != "note" or not event.get("notes"):
                     continue
@@ -230,7 +230,7 @@ def _bar_anchors(bar, space):
     # are measured in beats this way: a proportion of the bar's x width lands mid-beat whenever the
     # horizontal spacing is uneven (engraved scores space beats by their note values, not linearly).
     groups = {}
-    for staff in ("treble", "bass"):
+    for staff in [n for n in bar["staff"] if n in ("treble", "bass")] or list(bar["staff"]):
         tick = 0
         for event in bar["staff"][staff]:
             if event["kind"] == "note" and event.get("notes"):
@@ -352,8 +352,7 @@ def extract_marks(model, page_data, rulebook):
             if system is None:
                 continue
             staff = _staff_for_y(systems[system], y)
-            sys = systems[system]
-            staff_box = sys["top"] if staff == "treble" else sys["bot"]
+            staff_box = _staff_box(systems[system], staff)
             direction = "up" if y < (staff_box["top"] + staff_box["bot"]) / 2 else "down"
             x0, x1 = digit["nx"] - space, line["xx"] + space
             covered = _coverage(model, page["number"], system, staff, x0, x1, space)
@@ -415,14 +414,33 @@ def extract_marks(model, page_data, rulebook):
             warnings.append(f"bar {bar['no']} {staff}: arpeggio squiggle has no arrowhead; low-to-high roll assumed")
         pedal_lines = []
         for atom in atoms:
-            if not (atom["op"] in ("S", "s") and atom["nc"] == 0 and atom["nl"] == 1
-                    and abs(_h(atom)) < 1 and 0.3 * space <= _w(atom) <= 52 * space
+            if not (atom["op"] in ("S", "s") and atom["nc"] == 0 and atom["nl"] in (1, 2)
+                    and abs(_h(atom)) < 2.0 * space and 0.3 * space <= _w(atom) <= 52 * space
                     and atom.get("dash", "[] 0") == "[] 0"):
                 continue
+            # A two-segment polyline is the horizontal pedal line plus its inline release hook:
+            # (x0, y) - (x1, y) - (x1, y - hook).
+            if atom["nl"] == 2:
+                pts = atom.get("pts") or []
+                if len(pts) < 3:
+                    continue
+                hook = abs(pts[1][1] - pts[2][1]) >= 0.5 * space and abs(pts[2][0] - pts[1][0]) <= 0.15 * space
+                line = {"nx": atom["nx"], "xx": atom["xx"], "ny": max(p[1] for p in pts), "hook": hook}
+            elif _h(atom) <= 1.0 and _w(atom) >= 4 * space:
+                # Short horizontal strokes under a staff in the pedal zone are ledger lines, not pedal lines.
+                line = {"nx": atom["nx"], "xx": atom["xx"], "ny": atom["ny"], "hook": None}
+            else:
+                continue
+            best = None
             for si, system in enumerate(systems):
-                if system["bot"]["bot"] + 2.4 * space < atom["ny"] < system["bot"]["bot"] + 9.2 * space:
-                    pedal_lines.append((si, atom))
-                    break
+                names, staves = _system_staves(system)
+                for box in staves:
+                    if box["bot"] + 2.4 * space < line["ny"] < box["bot"] + 9.2 * space:
+                        d = line["ny"] - box["bot"]
+                        if best is None or d < best[0]:
+                            best = (d, si)
+            if best is not None:
+                pedal_lines.append((best[1], line))
         seen_pedal_lines = set()
         pedal_lines.sort(key=lambda item: (item[0], item[1]["nx"]))
         for si, line in pedal_lines:
@@ -455,7 +473,8 @@ def extract_marks(model, page_data, rulebook):
                 pedal_carry = {"bar": start_bar["no"], "ratio": round(max(0, min(0.999, r0)), 4), "type": "down"}
             # A line that reaches the system edge without a release hook holds the pedal into the
             # next line: its (parenthesized) Ped. text is a reminder, not a new press.
-            if _has_end_hook(atoms, line, space):
+            has_hook = line["hook"] if line.get("hook") is not None else _has_end_hook(atoms, line, space)
+            if has_hook:
                 pedals.append(pedal_carry)
                 pedals.append({"bar": end_bar["no"], "ratio": round(max(0, min(0.999, r1)), 4), "type": "up"})
                 pedal_carry = None
@@ -468,7 +487,8 @@ def extract_marks(model, page_data, rulebook):
                 continue
             word_left = _dims_word_left(atoms, line, space)
             x0 = word_left if word_left is not None else line["nx"]
-            for staff in ("treble", "bass"):
+            dim_staves = ["treble", "bass"] if "treble" in model["bars"][0]["staff"] else []
+            for staff in [n for n in model["bars"][0]["staff"] if n in ("treble", "bass")]:
                 covered = _dims_coverage(model, page["number"], system, staff, x0, line["xx"], space)
                 if covered:
                     dims.append({"staff": staff, "type": "decresc", "beats": covered,
@@ -502,6 +522,10 @@ def extract_marks(model, page_data, rulebook):
             bar = _nearest_bar(model, page["number"], system, atom["nx"], space, slack=1.6)
             if bar:
                 tempos.append({"bar": bar["no"], "bpm": int(text), "x": atom["nx"]})
+                # The tempo_note glyph rules only describe a plain quarter note (no flag/dot shapes):
+                # the printed metronome note value is assumed quarter, so re-check it on the page.
+                warnings.append(f"page {page['number'] + 1}: tempo {text} at x={atom['nx']:.0f} modelled as quarter-note "
+                                f"metronome; check the printed note glyph (eighth/dotted note shapes are not classified)")
     if pedal_carry is not None:
         warnings.append(f"pedal line at the end of the score has no release hook; held from bar {pedal_carry['bar']}")
     merge_pedal_changes(pedals)

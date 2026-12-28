@@ -88,9 +88,9 @@ fret 4/5/6 (fret 4 also has `slideIn: "below"`), and `slideOut: "up"` on fret 7.
   id (`687935489`) and on the 960 scale; `postProcessGpif` rewrites the ids and halves the value
   (`alphaTab 360 → 180`). Copying the alphaTab value straight through makes the roll twice as long
   as intended when opened in Guitar Pro. `brushDur` stays on alphaTab's 960 scale.
-- The PDF builder's roll speed for a printed arpeggio is a model-contract rule: half the event's
-  tick value, capped at alphaTab 960 / GP 480 so a whole-note chord does not produce the invalid
-  GP value 960 (`pdf-model-schema.md`, `arpeggios`).
+- The PDF builder's roll speed for a printed arpeggio is a model-contract rule: a quarter of the
+  event's tick value, floored at alphaTab 60 / GP 30 and capped at alphaTab 960 / GP 480 so values
+  stay inside GP's 30..480 range (`pdf-model-schema.md`, `arpeggios`).
 
 ## alphaTab 1.9.0 `Gp7Exporter` quirks handled by `postProcessGpif`
 

@@ -694,7 +694,9 @@ export const PIANO_STAFF_TUNINGS = [
 
 export function postProcessPianoGpif(gpifXml, tunings = PIANO_STAFF_TUNINGS) {
   let idx = 0, tuned = 0;
-  gpifXml = gpifXml.replace(/<Staves>[\s\S]*?<\/Staves>/, (block) => block.replace(/<Staff>[\s\S]*?<\/Staff>/g, (staff) => {
+  // Global: a multi-track ensemble carries one <Staves> block per track; tunings are indexed by staff
+  // in track order (piano treble, piano bass, then one per remaining track staff).
+  gpifXml = gpifXml.replace(/<Staves>[\s\S]*?<\/Staves>/g, (block) => block.replace(/<Staff>[\s\S]*?<\/Staff>/g, (staff) => {
     const t = tunings[idx++] ?? tunings[tunings.length - 1];
     const tuningXml = `<Property name="Tuning"><Pitches>${t.pitches}</Pitches><Flat/><Instrument>${t.instrument}</Instrument><Label><![CDATA[]]></Label><LabelVisible>true</LabelVisible></Property>`;
     let out = staff;
@@ -717,9 +719,8 @@ export function postProcessPianoGpif(gpifXml, tunings = PIANO_STAFF_TUNINGS) {
   const mb = /<MasterBars>([\s\S]*?)<\/MasterBars>/.exec(gpifXml);
   if (mb) {
     for (const m of mb[1].matchAll(/<Bars>([^<]+)<\/Bars>/g)) {
-      const ids = m[1].trim().split(/\s+/);
-      bar2staff.set(ids[0], 0);
-      if (ids.length > 1) bar2staff.set(ids[1], 1);
+      // <Bars> lists every track staff's bar for this master bar, in track/staff order.
+      m[1].trim().split(/\s+/).forEach((id, staffIndex) => bar2staff.set(id, staffIndex));
     }
   }
   const voiceBeats = new Map();

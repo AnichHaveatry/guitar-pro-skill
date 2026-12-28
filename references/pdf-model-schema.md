@@ -113,19 +113,31 @@ rest; prove it against the source.
   writes `Down` for `up` and the audit expects the same (naming and duration scale:
   `techniques.md` → Arpeggio direction and duration scale). `null` (arrowhead without a body) falls
   back to `up` with a builder warning. A printed score has no roll speed: the builder sets
-  alphaTab's `brushDuration` to half of the event's own tick value (dots and tuplets included,
-  e.g. quarter chord → 480), capped at GP's maximum (alphaTab 960 = GP 480 on GP's 480/quarter
-  scale), so a whole-note chord stores 480, not 960. The audit expects the GPIF-stored duration
-  that follows from it, `min(480, ticks / 4)` (quarter chord → 240, whole chord → 480).
+  alphaTab's `brushDuration` to a quarter of the event's own tick value (dots and tuplets
+  included, e.g. quarter chord → 240), floored at GP's minimum (alphaTab 60 = GP 30) and capped at
+  GP's maximum (alphaTab 960 = GP 480 on GP's 480/quarter scale), so a whole-note chord stores
+  480. The audit expects the GPIF-stored duration that follows from it,
+  `max(30, min(480, ticks / 8))` (quarter chord → 120, half chord → 240, whole chord → 480).
 - `pedals`: `{bar, ratio, type}` where `type` is `down` or `up`, ratio is within `[0, 0.999]`, and
   the marker belongs to the lower staff. `ratio` is a beat position inside the bar (beat tick / bar
   ticks), never a bar-width proportion. How printed `Ped.` text, release hooks, pedal changes and
   cross-bar or whole-bar pedals map to ratios is defined in `pdf-transcription.md` ("Sustain pedal
   range", under Faithful-reading rules); a release and re-press on one beat is written as `up` at
   `ratio − 0.001` and `down` at the beat ratio (Guitar Pro keeps one pedal marker per position).
-- `tempo`: `{bar, bpm}`, optional `text` for printed tempo words (written as a CDATA `<Text>` before
-  `<Value>` so Guitar Pro displays them; `postProcessGpif` produces it — see `gpif-quirks.md`,
-  Tempo text order). If absent, the builder uses 120 with a warning; prefer an explicit value.
+- `tempo`: `{bar, bpm, note?, ratio?, text?}`. `bpm` is the printed metronome number **of the
+  printed note value** `note` — `eighth`, `quarter` (default), `dotted_quarter`, `half`,
+  `dotted_half`: a printed ♪ = 102 is `{bpm: 102, note: "eighth"}`, never `{bpm: 51}`. The builder
+  plays it at `bpm ×` the note's quarter factor and rewrites the GPIF value from alphaTab's
+  `<Value>N 2</Value>` to GP's own `<Value>N R</Value>` (R = reference index: 1 eighth, 2 quarter,
+  3 dotted quarter, 4 half, 5 dotted half; `Gp7Exporter` has no reference field). `ratio` (`0`–`1`,
+  default 0) puts the change inside the bar (a tempo word printed over beat 3 of 4/4: `0.5`).
+  `text` holds printed tempo words (written as a CDATA `<Text>` before `<Value>` so Guitar Pro
+  displays them; `postProcessGpif` produces it — see `gpif-quirks.md`, Tempo text order). A tempo
+  word printed without a metronome number (`Grave`, `Largo`, `Lento`, `Adagio`, `Andante` …) is
+  still a `tempo` entry: give it the `bpm` its meaning calls for, consistent with the surrounding
+  tempi (`pdf-transcription.md`, Tempo words and metronome note value); `rit.`/`ritardando` and a
+  plain `a tempo` with no tempo change before it stay `free_text`. If absent, the builder uses 120
+  with a warning; prefer an explicit value.
 - `master`: optional `repeatStart: [bar]`, `repeatEnd: [{bar, count}]`,
   `alternateEndings: [{bar, value}]`, `doubleBars: [bar]`,
   `sections: [{bar, marker, text}]` (rehearsal/section letters such as `A`, `B`, `Intro`: `marker`

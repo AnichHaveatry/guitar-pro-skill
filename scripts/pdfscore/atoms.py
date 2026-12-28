@@ -74,7 +74,10 @@ def parse_page_atoms(doc, page_number):
                     if stack:
                         ctm, gs = stack.pop()
                 elif op == "cm":
-                    ctm = _mul([float(x) for x in nums], ctm)
+                    # PDF concatenates the new matrix on the right of the current CTM (column-vector
+                    # form): CTM' = CTM x M.  The old order broke streams whose leading flip/translate
+                    # was followed by further cm operators (all atoms shifted by a constant y offset).
+                    ctm = _mul(ctm, [float(x) for x in nums])
                 elif op == "m":
                     current = {"pts": [(float(nums[0]), float(nums[1]))], "closed": False, "nc": 0, "nl": 0}
                     subpaths.append(current)
@@ -179,8 +182,25 @@ def detect_staves(atoms, page_width):
     return staves, warnings
 
 
-def detect_systems(staves):
+STAFF_NAMES_BY_COUNT = {2: ["treble", "bass"], 4: ["treble", "bass", "violin", "clarinet"]}
+
+
+def detect_systems(staves, staves_per_system=2):
+    """Group staves into systems.  Two-staff grouping keeps the original x-overlap/brace test;
+    an N-staff ensemble (staves_per_system > 2) is grouped sequentially in blocks of N."""
     systems, warnings = [], []
+    if staves_per_system > 2:
+        names = STAFF_NAMES_BY_COUNT.get(staves_per_system, [f"staff{i + 1}" for i in range(staves_per_system)])
+        if len(staves) % staves_per_system:
+            warnings.append(f"{len(staves)} staves is not a multiple of {staves_per_system}; final system incomplete")
+        for i in range(0, len(staves), staves_per_system):
+            group = staves[i:i + staves_per_system]
+            if not group:
+                continue
+            space = group[0]["space"]
+            systems.append({"top": group[0], "bot": group[-1], "staves": group, "space": space,
+                            "staff_names": names[:len(group)]})
+        return systems, warnings
     i = 0
     while i + 1 < len(staves):
         top, bot = staves[i], staves[i+1]
@@ -188,7 +208,8 @@ def detect_systems(staves):
         x_overlap = min(top["x1"], bot["x1"]) - max(top["x0"], bot["x0"])
         gap = bot["top"] - top["bot"]
         if x_overlap > (top["x1"] - top["x0"]) * 0.8 and -2 * space < gap < 20 * space:
-            systems.append({"top": top, "bot": bot, "space": space})
+            systems.append({"top": top, "bot": bot, "staves": [top, bot], "space": space,
+                            "staff_names": ["treble", "bass"]})
             i += 2
         else:
             warnings.append(f"Unpaired staff at y={top['top']:.1f}; only two-staff systems are supported")
@@ -205,6 +226,11 @@ def calibrate_bars(systems, atoms):
         candidates = [a for a in atoms if a["op"] in ("B", "S", "s", "b") and a["nc"] == 0 and a["nl"] == 1
                       and _width(a) < space * 0.16 and _height(a) >= space * 8
                       and a["ny"] >= top["top"] - space * 0.4 and a["xy"] <= bot["bot"] + space * 0.4]
+        # Barlines are drawn heavier than note stems; when the heavier strokes exist use them so tall
+        # stems crossing several staves are not mistaken for bar boundaries.
+        heavy = [a for a in candidates if a.get("lw", 0) >= space * 0.5]
+        if heavy:
+            candidates = heavy
         xs = sorted((a["nx"] + a["xx"]) / 2 for a in candidates)
         groups = []
         for x in xs:

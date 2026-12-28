@@ -32,11 +32,32 @@ function voicesOf(bar, staff) {
   if (Array.isArray(v) && v.length) return v;
   return [bar.staff[staff]];
 }
+// Optional `model.tracks` turns the model into a multi-track ensemble:
+// [{ name, shortName?, program, staves: [{ staff: <bar.staff key>, clef?: 'treble'|'bass' }] }].
+// Without it the model is the classic single piano track with treble + bass staves.
+function tracksOf(model) {
+  if (Array.isArray(model.tracks) && model.tracks.length) return model.tracks;
+  return [{ name: model.meta?.trackName || 'Piano', shortName: 'Pno.', program: model.meta?.program ?? 0,
+            staves: [{ staff: 'treble', clef: 'treble' }, { staff: 'bass', clef: 'bass' }] }];
+}
+function staffNamesOf(model) {
+  return tracksOf(model).flatMap((track) => track.staves.map((st) => typeof st === 'string' ? st : st.staff));
+}
+function staffClefOf(model, staff) {
+  for (const track of tracksOf(model)) {
+    for (const st of track.staves) {
+      if ((typeof st === 'string' ? st : st.staff) === staff) return typeof st === 'string' ? null : st.clef;
+    }
+  }
+  return null;
+}
 function validate(model) {
   if (model.format !== 'guitar-pro-pdf-score/1') throw new Error(`Unsupported model format ${model.format}`);
   const errors = [];
+  const staffNames = staffNamesOf(model);
+  if (new Set(staffNames).size !== staffNames.length) throw new Error('Duplicate staff names across tracks');
   for (const bar of model.bars) {
-    for (const staff of ['treble', 'bass']) {
+    for (const staff of staffNames) {
       if (!bar.staff?.[staff]) throw new Error(`Bar ${bar.no}: missing ${staff} staff`);
       voicesOf(bar, staff).forEach((events, vi) => {
         const total = events.reduce((sum, event) => sum + ticksOf(event), 0);
@@ -70,25 +91,30 @@ score.copyright = model.meta?.copyright || '';
 score.tab = model.meta?.tab || '';
 score.instructions = model.meta?.instructions || '';
 score.notices = model.meta?.notices || '';
-const track = new M.Track();
-track.name = model.meta?.trackName || 'Piano';
-track.playbackInfo.program = model.meta?.program ?? 0;
-track.playbackInfo.primaryChannel = 0;
-track.playbackInfo.secondaryChannel = 1;
-score.addTrack(track);
-const staffT = new M.Staff();
-const staffB = new M.Staff();
-for (const staff of [staffT, staffB]) {
-  staff.showStandardNotation = true;
-  staff.showTablature = false;
-  staff.isPercussion = false;
-  staff.standardNotationLineCount = 5;
-  staff.capo = 0;
-  staff.transpositionPitch = 0;
-  staff.displayTranspositionPitch = 0;
-}
-track.addStaff(staffT);
-track.addStaff(staffB);
+const TRACK_SPECS = tracksOf(model);
+const STAFF_NAMES = staffNamesOf(model);
+const staffInstances = {};
+TRACK_SPECS.forEach((spec, trackIndex) => {
+  const track = new M.Track();
+  track.name = spec.name || `Track ${trackIndex + 1}`;
+  if (spec.shortName && 'shortName' in track) track.shortName = spec.shortName;
+  track.playbackInfo.program = spec.program ?? 0;
+  track.playbackInfo.primaryChannel = spec.primaryChannel ?? trackIndex * 2;
+  track.playbackInfo.secondaryChannel = spec.secondaryChannel ?? trackIndex * 2 + 1;
+  score.addTrack(track);
+  for (const staffSpec of spec.staves) {
+    const staff = new M.Staff();
+    staff.showStandardNotation = true;
+    staff.showTablature = false;
+    staff.isPercussion = false;
+    staff.standardNotationLineCount = 5;
+    staff.capo = 0;
+    staff.transpositionPitch = 0;
+    staff.displayTranspositionPitch = 0;
+    track.addStaff(staff);
+    staffInstances[typeof staffSpec === 'string' ? staffSpec : staffSpec.staff] = staff;
+  }
+});
 
 for (const sourceBar of model.bars) {
   const mb = new M.MasterBar();
@@ -112,19 +138,20 @@ for (const mark of model.ottavas || []) {
 }
 const arpeggioAt = new Map();
 for (const mark of model.arpeggios || []) arpeggioAt.set(`${mark.bar}:${mark.staff}:${mark.voice ?? 0}:${mark.event}`, mark.direction);
-const barObjects = { treble: [], bass: [] };
-const maxVoices = { treble: 1, bass: 1 };
-for (const b of model.bars) for (const st of ['treble', 'bass']) maxVoices[st] = Math.max(maxVoices[st], voicesOf(b, st).length);
+const barObjects = {};
+const maxVoices = {};
+for (const st of STAFF_NAMES) { barObjects[st] = []; maxVoices[st] = 1; }
+for (const b of model.bars) for (const st of STAFF_NAMES) maxVoices[st] = Math.max(maxVoices[st], voicesOf(b, st).length);
 const noteRefs = new Map();
 let arpeggioDirectionsUnknown = 0;
 
 for (const sourceBar of model.bars) {
-  for (const staffName of ['treble', 'bass']) {
+  for (const staffName of STAFF_NAMES) {
     const bar = new M.Bar();
-    bar.clef = CLEF[sourceBar.clef?.[staffName] || staffName];
+    bar.clef = CLEF[sourceBar.clef?.[staffName] || staffClefOf(model, staffName) || 'treble'];
     bar.keySignature = sourceBar.key?.accidentals ?? 0;
     bar.keySignatureType = sourceBar.key?.mode === 'Minor' ? M.KeySignatureType.Minor : M.KeySignatureType.Major;
-    (staffName === 'treble' ? staffT : staffB).addBar(bar);
+    staffInstances[staffName].addBar(bar);
     barObjects[staffName].push(bar);
     const barVoices = voicesOf(sourceBar, staffName);
     for (let voiceIndex = 0; voiceIndex < maxVoices[staffName]; voiceIndex++) {
@@ -165,10 +192,10 @@ for (const sourceBar of model.bars) {
             // draws the arrowhead at the top pointing up and rolls the chord low to high. The model's
             // `direction` is the arrowhead direction in the source, so `up` maps to ArpeggioDown.
             beat.brushType = direction === 'down' ? M.BrushType.ArpeggioUp : M.BrushType.ArpeggioDown;
-            // Printed scores carry no roll speed; spread the chord over half of its own tick value.
-            // GP's stored duration is capped at 480 (quarter note on its 480/quarter scale) = 960 on
-            // alphaTab's 960/quarter scale; a whole-note chord (ticks/4 = 960) would exceed it.
-            beat.brushDuration = Math.min(960, Math.round(ticksOf(event) / 2));
+            // Printed scores carry no roll speed; spread the chord over a quarter of its own tick value
+            // (GP stores 120 for a quarter chord). GP's stored duration counts 30..480 (64th..quarter on
+            // its 480/quarter scale) = alphaTab 60..960 on the 960/quarter scale.
+            beat.brushDuration = Math.max(60, Math.min(960, Math.round(ticksOf(event) / 4)));
           }
         }
         const hairpin = hairpinAt.get(`${sourceBar.no}:${staffName}:${voiceIndex}:${eventIndex}`);
@@ -183,7 +210,7 @@ for (const sourceBar of model.bars) {
   }
 }
 
-for (const staffName of ['treble', 'bass']) {
+for (const staffName of STAFF_NAMES) {
   let current = M.DynamicValue.MF;
   for (const sourceBar of model.bars) {
     const bar = barObjects[staffName][sourceBar.no - 1];
@@ -259,8 +286,9 @@ for (const marker of model.pedals || []) {
   pedalsByBar.get(marker.bar).push(marker);
 }
 let pedalCount = 0;
+const pedalTargetStaff = barObjects.bass ? 'bass' : STAFF_NAMES[0];
 for (const [barNumber, markers] of pedalsByBar) {
-  const bar = barObjects.bass[barNumber - 1];
+  const bar = barObjects[pedalTargetStaff][barNumber - 1];
   // A release and the next press on the same tick must stay in this order: alphaTab's finish() turns a
   // Down marker into a Hold when the previous marker has the same ratio and then drops the Up marker.
   for (const marker of markers.sort((a, b) => (a.ratio - b.ratio) || ((a.type === 'up' ? 0 : 1) - (b.type === 'up' ? 0 : 1)))) {
@@ -272,6 +300,14 @@ for (const [barNumber, markers] of pedalsByBar) {
   }
 }
 
+// Model tempo entries: {bar, bpm, note?, ratio?, text?}. `bpm` is the printed metronome number for
+// the printed note value `note` (eighth/quarter/dotted_quarter/half/dotted_half, default quarter):
+// ♪ = 102 is {bpm: 102, note: 'eighth'}, not {bpm: 51}. `ratio` (0..1) places the change inside
+// the bar. alphaTab plays quarter-notes per minute, so the automation is built with bpm × factor;
+// Gp7Exporter always writes "<Value>N 2</Value>", so patchTempoReference rewrites the GPIF to GP's
+// own "<Value>N R</Value>" (R = note-value index) after export.
+const TEMPO_REF = { eighth: 1, quarter: 2, dotted_quarter: 3, half: 4, dotted_half: 5 };
+const TEMPO_FACTOR = { eighth: 0.5, quarter: 1, dotted_quarter: 1.5, half: 2, dotted_half: 3 };
 const tempoMarks = [...(model.tempo?.length ? model.tempo : [{ bar: 1, bpm: 120 }])];
 if (!model.tempo?.length) console.warn('WARN: no tempo in model; using 120 BPM');
 else if (!tempoMarks.some(t => t.bar === 1)) {
@@ -279,9 +315,31 @@ else if (!tempoMarks.some(t => t.bar === 1)) {
   console.warn('WARN: model has no tempo at bar 1; initial 120 BPM added before the first printed tempo');
 }
 for (const tempo of tempoMarks) {
-  const automation = M.Automation.buildTempoAutomation(false, 0, tempo.bpm, 2);
+  const factor = TEMPO_FACTOR[tempo.note || 'quarter'];
+  if (factor === undefined) throw new Error(`Unknown tempo note value "${tempo.note}" (bar ${tempo.bar})`);
+  const automation = M.Automation.buildTempoAutomation(false, tempo.ratio ?? 0, tempo.bpm * factor, 2);
   if (tempo.text) automation.text = tempo.text;
   score.masterBars[tempo.bar - 1].tempoAutomations.push(automation);
+}
+
+function patchTempoReference(xml, marks) {
+  const want = new Map();
+  for (const t of marks) if (t.note && t.note !== 'quarter') want.set(`${t.bar - 1}:${Math.round((t.ratio ?? 0) * 1000)}`, t);
+  if (!want.size) return { xml, patched: 0 };
+  let patched = 0;
+  xml = xml.replace(/<Automation>[\s\S]*?<\/Automation>/g, (block) => {
+    if (!/<Type>Tempo<\/Type>/.test(block)) return block;
+    const bar = Number((/<Bar>(\d+)<\/Bar>/.exec(block) || [])[1]);
+    const pos = Number((/<Position>([\d.]+)<\/Position>/.exec(block) || [0, 0])[1]);
+    const key = `${bar}:${Math.round(pos * 1000)}`;
+    const t = want.get(key);
+    if (!t) return block;
+    want.delete(key);
+    patched++;
+    return block.replace(/<Value>[\d.]+ 2<\/Value>/, `<Value>${t.bpm} ${TEMPO_REF[t.note]}</Value>`);
+  });
+  if (want.size) throw new Error(`tempo reference patch: ${want.size} non-quarter tempo mark(s) not found in GPIF (${[...want.values()].map(t => `bar ${t.bar} ${t.note}`).join(', ')})`);
+  return { xml, patched };
 }
 const master = model.master || {};
 let directionCount = 0;
@@ -328,7 +386,7 @@ function patchModelSpelling(xml, model) {
   // pitch can carry different spellings within one bar (e.g. Ab then G#).
   const spellingList = new Map();
   for (const bar of model.bars) {
-    for (const staff of ['treble', 'bass']) {
+    for (const staff of staffNamesOf(model)) {
       const list = [];
       for (const events of voicesOf(bar, staff)) {
         for (const event of events) {
@@ -367,7 +425,8 @@ function patchModelSpelling(xml, model) {
           const shift = ottava === '8va' ? 12 : ottava === '8vb' ? -12 : 0;
           const noteIds = ((/<Notes>([^<]*)<\/Notes>/.exec(beatXml) || [])[1] || '').trim().split(/\s+/);
           for (const noteId of noteIds) {
-            if (noteId) noteRef.set(noteId, { barNo: model.bars[index].no, staff: staffIndex === 0 ? 'treble' : 'bass', shift });
+            const staffName = staffNamesOf(model)[staffIndex];
+            if (noteId && staffName) noteRef.set(noteId, { barNo: model.bars[index].no, staff: staffName, shift });
           }
         }
       }
@@ -460,17 +519,28 @@ score.finish(settings);
 let bytes = new alphaTab.exporter.Gp7Exporter().export(score, settings);
 const { entries, gpifName, gpifXml } = readGpContainer(bytes);
 const processed = postProcessGpif(gpifXml, null);
-const piano = postProcessPianoGpif(processed);
+const tempoRef = patchTempoReference(processed, tempoMarks);
+const GUITAR_TUNING = { pitches: '40 45 50 55 59 64', instrument: 'Guitar', bits: '000000' };
+const BASS_TUNING = { pitches: '23 28 33 38 43', instrument: 'Bass', bits: '00000' };
+// Staff tuning follows the staff (piano layout: upper = guitar grid, lower = bass grid), not the clef
+// printed in bar 1: a piano lower staff written in treble clef for a few bars keeps its bass tuning.
+const STAFF_TUNINGS = STAFF_NAMES.map((name) => (name === 'bass' || staffClefOf(model, name) === 'bass') ? BASS_TUNING : GUITAR_TUNING);
+const piano = postProcessPianoGpif(tempoRef.xml, STAFF_TUNINGS);
 const spelled = patchModelSpelling(piano.gpifXml, model);
 const graced = patchGraceRhythm(spelled.xml);
 const rse = applyGpRsePatch(graced.xml);
-entries[gpifName] = new TextEncoder().encode(rse.gpifXml);
+let finalXml = rse.gpifXml;
+if (TRACK_SPECS.length > 1) {
+  // Extra (non-piano) tracks keep alphaTab's MIDI <Sounds> block; only stringed-instrument defaults go.
+  finalXml = finalXml.replace(/<AutoBrush\s*\/>/g, '').replace(/<UseOneChannelPerString\s*\/>/g, '');
+}
+entries[gpifName] = new TextEncoder().encode(finalXml);
 bytes = writeGpContainer(entries);
 fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
 fs.writeFileSync(out, bytes);
 console.log(JSON.stringify({ output: out, bytes: bytes.length, bars: model.bars.length,
   notes: noteRefs.size ? [...noteRefs.values()].reduce((sum, refs) => sum + refs.length, 0) : 0,
   ties: tieCount, slurs: slurCount, slursSkipped, directions: directionCount, sections: sectionCount, tripletFeelBars, pedalMarkers: pedalCount, freeText: freeTextAt.size,
-  stavesTuned: piano.tuned, respelled: spelled.respelled, graceRhythmsPatched: graced.patched, arpeggioDirectionsUnknown, rsePatched: rse.patched }));
+  stavesTuned: piano.tuned, respelled: spelled.respelled, graceRhythmsPatched: graced.patched, tempoRefsPatched: tempoRef.patched, arpeggioDirectionsUnknown, rsePatched: rse.patched }));
 if (arpeggioDirectionsUnknown) console.warn(`WARN: ${arpeggioDirectionsUnknown} arpeggio directions default to up; review in the source and Guitar Pro`);
 if (slursSkipped) console.warn(`WARN: ${slursSkipped} slur(s) without resolved endpoints were not written (${JSON.stringify((model.slurs || []).filter(s => !(s.from_bar && s.to_bar)).slice(0, 4))})`);

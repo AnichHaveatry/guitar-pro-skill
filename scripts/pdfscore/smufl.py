@@ -1080,10 +1080,28 @@ def _extract_arpeggios(model, ctx, warnings):
     return out
 
 
+def _pedal_owner(ctx):
+    # Pedal text sits below the bottom staff of its own system; the wide top pad of the next
+    # system can also capture it. Choose the system whose bottom staff is nearest above the glyph.
+    systems = ctx["systems"]
+    def owner(g):
+        best = None
+        for idx, sy in enumerate(systems):
+            bot_bot = sy["sysd"]["bot"]["bot"]
+            sp = sy["sysd"]["space"]
+            dy = g["y"] - bot_bot
+            cost = dy if dy >= -2.0 * sp else abs(dy) + 1000.0
+            if best is None or cost < best[0]:
+                best = (cost, idx)
+        return best[1]
+    return owner
+
+
 def _extract_pedals(model, ctx, warnings):
     spans = []
     open_span = None
-    for sy in ctx["systems"]:
+    pedal_owner = _pedal_owner(ctx)
+    for sys_index, sy in enumerate(ctx["systems"]):
         pno, si, sysd, sg, sp = sy["pno"], sy["si"], sy["sysd"], sy["sg"], sy["sysd"]["space"]
         lay = sy["lay"]
         drawings = lay["draw"]
@@ -1092,7 +1110,8 @@ def _extract_pedals(model, ctx, warnings):
                  if h["dash"] in ("[] 0", "") and 0.4 <= h["w"] <= 0.72 and (h["x1"] - h["x0"]) >= 0.4 * sp
                  and bot["bot"] + 0.6 * sp <= h["y"] <= bot["bot"] + 9 * sp
                  and sysd["x0"] - 1.5 * sp <= h["x0"] <= sysd["x1"] + 1.5 * sp]
-        glyphs = [g for g in sg if g["name"] in ("keyboardPedalPed", "keyboardPedalUp")]
+        glyphs = [g for g in sg if g["name"] in ("keyboardPedalPed", "keyboardPedalUp")
+                  and pedal_owner(g) == sys_index]
         events = []
         attached = set()
         for g in glyphs:
@@ -1122,6 +1141,8 @@ def _extract_pedals(model, ctx, warnings):
                     continue
                 if open_span is not None:
                     warnings.append(f"page {pno + 1}: pedal at x={e['x']:.0f} starts before the previous pedal is released")
+                    if open_span["end"] is None:
+                        open_span["end"] = (pno, si, e["x"])
                     open_span["release"] = True
                     open_span = None
                 span = {"start": (pno, si, e["x"]),
@@ -1275,6 +1296,9 @@ MET_BASE = {"metNoteQuarterUp": 1.0, "metNoteQuarterDown": 1.0, "metNoteHalfUp":
             "textBlackNoteLongStem": 1.0, "textBlackNoteFrac8thLongStem": 0.5,
             "textBlackNoteFrac16thLongStem": 0.25}
 MET_DOT = {"metAugmentationDot", "textAugmentationDot"}
+# Quarter-note factors the GPIF tempo reference can carry (alphaTab references [1, .5, 1, 1.5, 2, 3]):
+# the printed number stays as printed and the note value selects the reference index.
+MET_NOTE_NAMES = {0.5: "eighth", 1.0: "quarter", 1.5: "dotted_quarter", 2.0: "half", 3.0: "dotted_half"}
 
 
 def _extract_tempo(model, ctx, warnings):
@@ -1314,14 +1338,22 @@ def _extract_tempo(model, ctx, warnings):
                 factor *= 1.75
             if tuplet:
                 factor *= 2.0 / 3.0
-            bpm = int(round(printed * factor))
             bar = bars[_bar_index_for_x(bars, anchor, sp)]
+            note = MET_NOTE_NAMES.get(round(factor, 4)) if base is not None else None
+            if note:
+                # keep the printed metronome unit: bpm is the printed number for that note value
+                out.append({"bar": bar["no"], "bpm": printed, "note": note, "x": anchor})
+                continue
+            bpm = int(round(printed * factor))
+            if base is not None:
+                warnings.append(f"page {sy['pno'] + 1}: tempo {printed}: metronome note value {factor:g} quarter(s) "
+                                f"has no GPIF tempo reference; written as quarter = {bpm}")
             out.append({"bar": bar["no"], "bpm": bpm, "x": anchor})
     out.sort(key=lambda e: (e["bar"], e["x"]))
     # one tempo per bar position: drop exact duplicates only
     unique = []
     for e in out:
-        if unique and unique[-1]["bar"] == e["bar"] and unique[-1]["bpm"] == e["bpm"]:
+        if unique and (unique[-1]["bar"], unique[-1]["bpm"], unique[-1].get("note")) == (e["bar"], e["bpm"], e.get("note")):
             continue
         unique.append(e)
     return unique

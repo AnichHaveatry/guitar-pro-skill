@@ -57,6 +57,13 @@ def staff_voices(bar, staff):
     return [bar["staff"][staff]]
 
 
+def staff_names(model):
+    tracks = model.get("tracks")
+    if isinstance(tracks, list) and tracks:
+        return [st if isinstance(st, str) else st["staff"] for track in tracks for st in track["staves"]]
+    return ["treble", "bass"]
+
+
 def audit(gp_path, model):
     with zipfile.ZipFile(gp_path) as container:
         root = ET.fromstring(container.read("Content/score.gpif"))
@@ -73,6 +80,12 @@ def audit(gp_path, model):
     beats = {b.get("id"): b for b in root.findall("./Beats/Beat")}
     notes = {n.get("id"): n for n in root.findall("./Notes/Note")}
     masterbars = root.findall("./MasterBars/MasterBar")
+    # Tracks/Track/Staves/Staff appear in track/staff order (same order as each master bar's <Bars> ids).
+    staff_tunings = []
+    for staff_el in root.findall("./Tracks/Track/Staves/Staff"):
+        pitches_el = staff_el.find("Properties/Property[@name='Tuning']/Pitches")
+        text_val = (pitches_el.text or "").strip() if pitches_el is not None else ""
+        staff_tunings.append([int(v) for v in text_val.split()] if text_val else None)
 
     def rhythm_ticks(rhythm):
         ticks = DUR_TICKS[rhythm["note"]]
@@ -105,7 +118,8 @@ def audit(gp_path, model):
                    for m in model.get("arpeggios", [])}
     free_text_at = {(m["bar"], m["staff"], m.get("voice", 0), m["event"]): m["text"] for m in model.get("free_text", [])}
     expected_dynamics = {}
-    for staff in ("treble", "bass"):
+    staff_order = staff_names(model)
+    for staff in staff_order:
         current = "mf"
         for bar in model["bars"]:
             for voice_index, events in enumerate(staff_voices(bar, staff)):
@@ -174,10 +188,10 @@ def audit(gp_path, model):
         if actual_feel != want_feel:
             errors.append(f"bar {expected_bar['no']}: triplet feel {actual_feel} != {want_feel}")
         bar_ids = text(masterbar, "Bars", "").split()
-        if len(bar_ids) != 2:
-            errors.append(f"bar {expected_bar['no']}: expected two staff bars, got {bar_ids}")
+        if len(bar_ids) != len(staff_order):
+            errors.append(f"bar {expected_bar['no']}: expected {len(staff_order)} staff bars, got {bar_ids}")
             continue
-        for staff_index, staff in enumerate(("treble", "bass")):
+        for staff_index, staff in enumerate(staff_order):
             bar = bars[bar_ids[staff_index]]
             expected_clef = "G2" if expected_bar["clef"][staff] == "treble" else "F4"
             if text(bar, "Clef") != expected_clef:
@@ -249,13 +263,13 @@ def audit(gp_path, model):
                     if actual_arpeggio != expected_arpeggio_text:
                         errors.append(f"{vlabel} beat {event_index}: arpeggio {actual_arpeggio} != {expected_arpeggio_text}")
                     if expected_arpeggio_text and not event.get("grace"):
-                        # Printed score has no roll speed: the builder spreads the chord over half of the
-                        # event's ticks (alphaTab brushDuration) and GP stores that time in 480/quarter
-                        # ticks, capped at GP's maximum of 480 (whole-note chords).
+                        # Printed score has no roll speed: the builder spreads the chord over a quarter of
+                        # the event's ticks (alphaTab brushDuration) and GP stores that time in
+                        # 480/quarter ticks: max(30, min(480, ticks / 8)) on the audit's 960/quarter ticks.
                         arp_prop = next((p for p in beat.findall("XProperties/XProperty")
                                          if p.get("id") == "687931393"), None)
                         got_arp_dur = int(text(arp_prop, "Int", "-1")) if arp_prop is not None else None
-                        want_arp_dur = min(480, round(beat_ticks(beat) / 4))
+                        want_arp_dur = max(30, min(480, round(beat_ticks(beat) / 8)))
                         if got_arp_dur != want_arp_dur:
                             errors.append(f"{vlabel} beat {event_index}: arpeggio duration {got_arp_dur} != {want_arp_dur}")
                     actual_dynamic = DYN_NAME.get(text(beat, "Dynamic"))
@@ -284,7 +298,11 @@ def audit(gp_path, model):
                             continue
                         actual_midis.append(midi)
                         stats["notes"] += 1
-                        tuning = [40, 45, 50, 55, 59, 64] if staff == "treble" else [23, 28, 33, 38, 43]
+                        # String/Fret must resolve on the staff's own Tuning (GP keeps one tuning per staff:
+                        # upper = guitar grid, lower = bass grid) even when a bar prints the other clef.
+                        tuning = staff_tunings[staff_index] if staff_index < len(staff_tunings) else None
+                        if not tuning:
+                            tuning = [40, 45, 50, 55, 59, 64] if expected_bar["clef"][staff] == "treble" else [23, 28, 33, 38, 43]
                         if not 0 <= string < len(tuning) or tuning[string] + fret != midi:
                             errors.append(f"{vlabel} beat {event_index}: String/Fret {string}/{fret} incompatible with Midi {midi}")
                         else:
@@ -409,7 +427,10 @@ def audit(gp_path, model):
         for actual, expected in zip(sorted(actual_pedals, key=key), sorted(expected_pedals, key=key)):
             if actual[0] != expected[0] or abs(actual[1] - expected[1]) > 0.002 or actual[2] != expected[2]:
                 errors.append(f"pedal mismatch {actual} != {expected}")
-    actual_tempos = [(int(text(a, "Bar")), text(a, "Value"), text(a, "Text", "") or "")
+    # Tempo automation GPIF value is "<N> <R>": N = printed BPM of note value R (reference index into
+    # alphaTab's [1, .5, 1, 1.5, 2, 3]: 1 eighth, 2 quarter, 3 dotted quarter, 4 half, 5 dotted half).
+    tempo_ref = {"eighth": 1, "quarter": 2, "dotted_quarter": 3, "half": 4, "dotted_half": 5}
+    actual_tempos = [(int(text(a, "Bar")), float(text(a, "Position", "0") or 0), text(a, "Value"), text(a, "Text", "") or "")
                      for a in root.findall("./MasterTrack/Automations/Automation") if text(a, "Type") == "Tempo"]
     expected_tempos = [dict(t) for t in (model.get("tempo") or [])]
     if not any(t["bar"] == 1 for t in expected_tempos):
@@ -417,13 +438,30 @@ def audit(gp_path, model):
     if len(actual_tempos) != len(expected_tempos):
         errors.append(f"tempo count {len(actual_tempos)} != {len(expected_tempos)}")
     else:
-        for actual, expected in zip(sorted(actual_tempos), sorted(expected_tempos, key=lambda t: t["bar"])):
-            if actual[0] != expected["bar"] - 1 or not actual[1].startswith(str(expected["bpm"])):
+        actual_sorted = sorted(actual_tempos, key=lambda t: (t[0], t[1]))
+        expected_sorted = sorted(expected_tempos, key=lambda t: (t["bar"], t.get("ratio", 0)))
+        for actual, expected in zip(actual_sorted, expected_sorted):
+            bpm = expected["bpm"]
+            bpm_text = str(int(bpm)) if float(bpm).is_integer() else str(bpm)
+            want_value = f"{bpm_text} {tempo_ref[expected.get('note') or 'quarter']}"
+            want_ratio = expected.get("ratio", 0)
+            if actual[0] != expected["bar"] - 1 or abs(actual[1] - want_ratio) > 0.002 or actual[2] != want_value:
                 errors.append(f"tempo mismatch {actual} != {expected}")
-            elif actual[2] != (expected.get("text") or ""):
-                errors.append(f"tempo text mismatch at bar {expected['bar']}: {actual[2]!r} != {expected.get('text') or ''!r}")
-    if not any(el.text == "RSE" for el in root.findall(".//AudioEngineState")):
+            elif actual[3] != (expected.get("text") or ""):
+                errors.append(f"tempo text mismatch at bar {expected['bar']}: {actual[3]!r} != {expected.get('text') or ''!r}")
+    if not any(el.text == "RSE" for el in root.findall("./Tracks/Track/AudioEngineState")):
         errors.append("No RSE AudioEngineState; GP 8 piano playback patch missing")
+    tracks = model.get("tracks")
+    if isinstance(tracks, list) and tracks:
+        gp_tracks = root.findall("./Tracks/Track")
+        if len(gp_tracks) != len(tracks):
+            errors.append(f"track count {len(gp_tracks)} != model {len(tracks)}")
+        for spec, gp_track in zip(tracks, gp_tracks):
+            if spec.get("name") and text(gp_track, "Name") != spec["name"]:
+                errors.append(f"track name {text(gp_track, 'Name')!r} != {spec['name']!r}")
+            inst = gp_track.find("InstrumentSet")
+            if inst is not None and text(inst, "Type") == "drumKit":
+                errors.append(f"track {spec.get('name')}: unexpected drum-kit track")
     return {"pass": not errors, "errors": errors, "warnings": warnings, "stats": dict(stats),
             "ties": len(actual_ties), "slurs": len(actual_slurs), "pedal_markers": len(actual_pedals),
             "tempo_marks": len(actual_tempos),

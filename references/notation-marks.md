@@ -217,6 +217,10 @@ alphaTab: `M.Automation.buildTempoAutomation(false, ratioPosition, value, refere
 `<Value>68 3</Value>` either post-process the GPIF string (`<Bar>0</Bar><Position>0</Position>
 <Visible>true</Visible><Value>102 2</Value>` → `…<Value>68 3</Value>`) or verify the result in GP.
 Tempo automations live on the MasterBar where the change starts; `Position` is the ratio in bar.
+The PDF builder takes the printed note value from the model: `tempo: {bar, bpm, note: "eighth"}`
+(♪ = 102 → `bpm: 102`) is built at `bpm × 0.5` quarter bpm and the GPIF value is rewritten to
+`<Value>N 1</Value>` (`dotted_quarter` 3, `half` 4, `dotted_half` 5), and `ratio` becomes
+`Position` — use these model fields instead of hand-editing the GPIF.
 
 Tempo words (`Andante`, `Allegretto` …) are an optional `<Text>` in the same tempo `<Automation>`;
 Guitar Pro reads automation fields in order and needs GP's own serialization. Field order, the

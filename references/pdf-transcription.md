@@ -283,10 +283,10 @@ Resolve in this order:
   (`arpeggio` + `arpeggio_body` rules) is the model's `direction` (`up` = arrowhead at top,
   low-to-high roll); GPIF names the low-to-high roll `Down`, so the builder inverts the printed
   direction — do not "fix" that back (`techniques.md` → Arpeggio direction and duration scale).
-  Printed scores carry no roll speed: the builder spreads the chord over half of the event's own
-  tick value, capped at GP's maximum of 480 on its 480-tick scale (`pdf-model-schema.md`,
-  `arpeggios`). A whole-note chord therefore stores 480, not the 960 that half a whole note would
-  give, which is outside GP's 30..480 range.
+  Printed scores carry no roll speed: the builder spreads the chord over a quarter of the event's
+  own tick value, floored at GP's minimum of 30 and capped at its maximum of 480 on the 480-tick
+  scale (`pdf-model-schema.md`, `arpeggios`). A quarter chord stores 120, a half chord 240, a
+  whole-note chord 480 (the cap); a 32nd chord stores 30 (the floor).
 - **Pitch spelling** follows the source: read the letter/accidental from the notehead position and
   the in-bar accidental state, keep enharmonics as printed (`B#`, `E#`, `F##`), and write double
   sharp as `x`. alphaTab alone spells by key signature; the builder rewrites both pitch properties
@@ -313,6 +313,23 @@ Resolve in this order:
   can only be shown above a staff in GP; choose the nearest one and note the difference. A
   `cresc.`/`dim.` word with a dashed line also becomes a `dims` range (above); fingerings have no GP
   field and stay out of the model.
+- **Tempo words and metronome note value.** A metronome mark's note value is part of the tempo:
+  ♪ = 102 (SMuFL `metNote8thUp`/`metNote8thDown`, or a `textBlackNoteFrac8thLongStem` glyph) is
+  `{bpm: 102, note: "eighth"}`, not a quarter-note 51; a dotted/dotted-half note likewise sets
+  `dotted_quarter`/`dotted_half`. The SMuFL extractor records the printed note value in
+  `tempo[].note`; the fontless-vector reader only knows a plain quarter-note glyph and warns, so
+  check the printed note (flag, dot) on the page. A tempo word set **in the tempo font** — usually
+  larger and bolder than the `rit.` / `a tempo` / `dim.` expression text (in MuseScore exports the
+  same size/weight as a metronome-bearing tempo word) — is a tempo mark even when no number is
+  printed: `Grave`, `Largo`, `Lento`, `Adagio`, `Andante`, `Allegro` … become `tempo` entries
+  (keeping the word as `text`) with a `bpm` chosen from the term's standard range (quarter-note
+  BPM; web tempo-marking charts: Grave ≈ 20–45, Largo ≈ 40–60, Lento ≈ 45–60, Larghetto ≈ 60–66,
+  Adagio ≈ 66–76) and kept consistent with the piece's own neighbouring metronome marks (a
+  composer's Larghetto may sit slower than the table). An `a tempo` that follows such a tempo word
+  restores the last metronome tempo (its own `tempo` entry, `text: "a tempo"`); `rit.` /
+  `ritardando` is gradual and stays `free_text`, and an `a tempo` with no tempo change before it
+  stays `free_text` too. A tempo word printed mid-bar gets `ratio` (tick / bar ticks). Record
+  inferred BPM values in `warnings`.
 - **Navigation words and signs** (`Segno`, `Coda`, `To Coda`, `D.S. al Coda`, `D.C.`, `Fine`) arrive
   as `text_marks` only; enter them in `master.directions` from review so playback and the audit
   cover them (schema `master`). A printed `to 𝄌` / `To Coda` is `JumpDaCoda`: Guitar Pro names and

@@ -57,7 +57,7 @@ def prepare(pdf_path, out_dir=None, write_atoms=False):
             atoms = []
         kind = "fontless-vector" if atoms and not fonts and not images else "scanned-image" if images and not text else "text-or-mixed-pdf"
         staves, staff_warnings = detect_staves(atoms, page.rect.width)
-        systems, system_warnings = detect_systems(staves)
+        systems, system_warnings = detect_systems(staves, int(__import__("os").environ.get("GP_STAVES_PER_SYSTEM", "2")))
         warnings.extend(f"page {number + 1}: {w}" for w in staff_warnings + system_warnings)
         warnings.extend(f"page {number + 1}: {w}" for w in calibrate_bars(systems, atoms))
         record = {"number": number, "width": page.rect.width, "height": page.rect.height,

@@ -84,9 +84,30 @@ def _beam_y_range_at(beam, x):
     return (min(ys), max(ys)) if ys else None
 
 
+DEFAULT_CLEF = {"treble": "treble", "bass": "bass", "violin": "treble", "clarinet": "treble"}
+
+
+def _system_staves(system):
+    staves = system.get("staves") or [system["top"], system["bot"]]
+    names = system.get("staff_names") or (["treble", "bass"] if len(staves) == 2
+                                          else [f"staff{i + 1}" for i in range(len(staves))])
+    return names, staves
+
+
 def _staff_for_y(system, y):
-    mid = (system["top"]["bot"] + system["bot"]["top"]) / 2
-    return "treble" if y < mid else "bass"
+    # Nearest staff by vertical distance to the staff centre; works for any staff count.
+    names, staves = _system_staves(system)
+    best = None
+    for name, box in zip(names, staves):
+        d = abs(y - (box["top"] + box["bot"]) / 2)
+        if best is None or d < best[0]:
+            best = (d, name)
+    return best[1]
+
+
+def _staff_box(system, staff):
+    names, staves = _system_staves(system)
+    return staves[names.index(staff)]
 
 
 # Diatonic index (octave * 7 + C..B letter) of the bottom and top staff line of each clef.
@@ -250,7 +271,7 @@ def extract_page_events(page, rulebook, warnings):
         top, bot = system["top"], system["bot"]
         for bar_spec in system.get("bars", []):
             record = {"page": page["number"], "sys": si, "x0": bar_spec["x0"], "x1": bar_spec["x1"],
-                      "staff": {"treble": [], "bass": []}}
+                      "staff": {name: [] for name in _system_staves(system)[0]}}
             for stem in stems.values():
                 if not (record["x0"] < stem["x"] < record["x1"]) or not stem["heads"]:
                     continue
@@ -290,14 +311,21 @@ def extract_page_events(page, rulebook, warnings):
                 st = _staff_for_y(system, rest["cy"])
                 dur = rest["dur"]
                 if dur == "block":
-                    staff = system["top"] if st == "treble" else system["bot"]
+                    staff = _staff_box(system, st)
                     # Whole rests hang below the second staff line; half rests sit above the middle line.
                     whole_distance = abs(atom["ny"] - (staff["top"] + staff["space"]))
                     half_distance = abs(atom["xy"] - (staff["top"] + 2 * staff["space"]))
                     dur = "whole" if whole_distance < half_distance else "half"
-                record["staff"][st].append({"kind": "rest", "dur": dur, "dots": 0, "x": rest["x"],
+                rdots = sorted([d for d in dots if atom["xx"] <= d["nx"] <= atom["xx"] + space * 1.6
+                                and abs(_cy(d) - rest["cy"]) <= space * 0.8], key=lambda d: d["nx"])
+                count, expected = 0, None
+                for dot in rdots:
+                    if expected is None or abs(dot["nx"] - expected) <= space * 0.16:
+                        count += 1
+                        expected = dot["nx"] + space * 0.54
+                record["staff"][st].append({"kind": "rest", "dur": dur, "dots": count, "x": rest["x"],
                                             "atom": rest["atom"], "grace": False})
-            for st in ("treble", "bass"):
+            for st in list(record["staff"].keys()):
                 events = record["staff"][st]
                 wholes = sorted([e for e in events if e["kind"] == "note" and e["dur"] == "whole"], key=lambda e: e["x"])
                 groups = []
@@ -312,6 +340,8 @@ def extract_page_events(page, rulebook, warnings):
                         for event in group[1:]:
                             events.remove(event)
                 for event in events:
+                    if event["kind"] != "note":
+                        continue
                     event["dots"] = 0
                     for head in event.get("heads", []):
                         atom = atoms[head["atom"]]
@@ -329,8 +359,7 @@ def extract_page_events(page, rulebook, warnings):
     return output, labels
 
 
-def _key_for_system(system, staff_name, atoms, labels, space):
-    staff = system[staff_name]
+def _key_for_system(system, staff, atoms, labels, space):
     key_glyphs = []
     for i, atom in enumerate(atoms):
         labs = labels[i]
@@ -379,17 +408,18 @@ def resolve_pitches(page_records, page_data, rulebook, warnings):
                 clefs.append({"x": atom["nx"], "kind": kind, "cy": _cy(atom)})
         key_cache = {}
         for si, system in enumerate(systems):
-            for st in ("treble", "bass"):
-                key_cache[(si, st)] = _key_for_system(system, "top" if st == "treble" else "bot", atoms, labels, space)
+            names, staves = _system_staves(system)
+            for st, box in zip(names, staves):
+                key_cache[(si, st)] = _key_for_system(system, box, atoms, labels, space)
         for record in records:
             global_number += 1
             system = systems[record["sys"]]
-            key_acc = key_cache[(record["sys"], "treble")][0]
+            names, staves = _system_staves(system)
+            key_acc = key_cache[(record["sys"], names[0])][0]
             bar = {"no": global_number, "page": record["page"], "sys": record["sys"],
                    "x0": record["x0"], "x1": record["x1"], "time": "4/4",
                    "key": {"accidentals": key_acc, "mode": "Major"}, "clef": {}, "staff": {}}
-            for st in ("treble", "bass"):
-                staff = system["top"] if st == "treble" else system["bot"]
+            for st, staff in zip(names, staves):
                 _, key_atom_ids = key_cache[(record["sys"], st)]
                 staff_clefs = sorted([c for c in clefs if staff["top"] - 3 * space < c["cy"] < staff["bot"] + 3 * space], key=lambda c: c["x"])
                 accidental_atoms = []
@@ -409,7 +439,7 @@ def resolve_pitches(page_records, page_data, rulebook, warnings):
                     notes = []
                     for head in sorted(event["heads"], key=lambda h: -h["cy"]):
                         atom = atoms[head["atom"]]
-                        clef = "treble" if st == "treble" else "bass"
+                        clef = DEFAULT_CLEF.get(st, "treble")
                         for candidate in staff_clefs:
                             if candidate["x"] < head["cx"]:
                                 clef = candidate["kind"]
@@ -445,7 +475,7 @@ def resolve_pitches(page_records, page_data, rulebook, warnings):
                                           "x": event["x"], "dir": event.get("dir"), "nb": event.get("nb", 0),
                                           "stem": event.get("stem"), "notes": notes})
                 bar["staff"][st] = output_events
-                bar["clef"][st] = clef_sequence[0] if clef_sequence else ("treble" if st == "treble" else "bass")
+                bar["clef"][st] = clef_sequence[0] if clef_sequence else DEFAULT_CLEF.get(st, "treble")
                 if len(clef_sequence) > 1:
                     bar.setdefault("midbar_clefs", {})[st] = clef_sequence
             # A printed tuplet digit belongs to one group on one staff: pick the single best group
@@ -457,7 +487,7 @@ def resolve_pitches(page_records, page_data, rulebook, warnings):
                     continue
                 cx = _cx(atom)
                 best = None
-                for st, staff in (("treble", system["top"]), ("bass", system["bot"])):
+                for st, staff in zip(names, staves):
                     events = bar["staff"][st]
                     same = [k for k, e in enumerate(events) if e["kind"] == "note" and e["dur"] == "16th"]
                     for k in range(len(same) - 2):
@@ -550,8 +580,18 @@ def resolve_ties(bars, arcs, page_data=None):
 
     def system_index(page_number, ye, space):
         systems = pages.get(page_number, {}).get("systems", [])
-        return next((i for i, system in enumerate(systems)
-                     if system["top"]["top"] - 7 * space < ye < system["bot"]["bot"] + 7 * space), None)
+        for i, system in enumerate(systems):
+            lo = system["top"]["top"] - 7 * space
+            hi = system["bot"]["bot"] + 7 * space
+            if i > 0:
+                prev = systems[i - 1]
+                lo = max(lo, (prev["bot"]["bot"] + system["top"]["top"]) / 2)
+            if i + 1 < len(systems):
+                nxt = systems[i + 1]
+                hi = min(hi, (system["bot"]["bot"] + nxt["top"]["top"]) / 2)
+            if lo < ye < hi:
+                return i
+        return None
 
     def next_system(key):
         page_number, si = key
@@ -735,7 +775,7 @@ def infer_meters(bars, requested="auto"):
 
 
 def _gap_pitch(system, staff_name, cy, key_acc):
-    box = system["top"] if staff_name == "treble" else system["bot"]
+    box = _staff_box(system, staff_name)
     base = 38 if staff_name == "treble" else 26
     dia = base - round((cy - box["top"]) / box["space"] * 2)
     letter, octave = LETTERS[dia % 7], dia // 7
@@ -754,6 +794,8 @@ def rebalance_gap_notes(bars, page_data, warnings):
     # staves and re-derive their pitch in the destination clef. Only an unambiguous move is taken.
     systems = {(page["number"], si): system for page in page_data for si, system in enumerate(page["systems"])}
     for bar in bars:
+        if not ("treble" in bar["staff"] and "bass" in bar["staff"]):
+            continue
         cap = meter_ticks(bar["time"])
         totals = {st: sum(event_ticks(e) for e in bar["staff"][st]) for st in ("treble", "bass")}
         if totals["treble"] == cap and totals["bass"] == cap:
@@ -761,7 +803,7 @@ def rebalance_gap_notes(bars, page_data, warnings):
         system = systems.get((bar["page"], bar["sys"]))
         if not system:
             continue
-        top_bot, bot_top, space = system["top"]["bot"], system["bot"]["top"], system["space"]
+        top_bot, bot_top, space = system["staves"][0]["bot"], system["staves"][1]["top"], system["space"]
         def in_gap(event):
             return all(top_bot + 0.4 * space < note["cy"] < bot_top - 0.4 * space for note in event.get("notes", []))
         solutions = []
