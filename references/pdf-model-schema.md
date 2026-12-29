@@ -157,9 +157,9 @@ rest; prove it against the source.
   back to `up` with a builder warning. A printed score has no roll speed: the builder sets
   alphaTab's `brushDuration` to a quarter of the event's own tick value (dots and tuplets
   included, e.g. quarter chord → 240), floored at GP's minimum (alphaTab 60 = GP 30) and capped at
-  GP's maximum (alphaTab 960 = GP 480 on GP's 480/quarter scale), so a whole-note chord stores
-  480. The audit expects the GPIF-stored duration that follows from it,
-  `max(30, min(480, ticks / 8))` (quarter chord → 120, half chord → 240, whole chord → 480).
+  an eighth note (alphaTab 480 = GP 240 on GP's 480/quarter scale), so a half- or whole-note chord
+  stores 240. The audit expects the GPIF-stored duration that follows from it,
+  `max(30, min(240, ticks / 8))` (quarter chord → 120, half/whole chord → 240, 32nd chord → 30).
 - `pedals`: `{bar, ratio, type}`, optional `staff`, where `type` is `down` or `up`, ratio is within
   `[0, 0.999]`. In a single-piano score the marker belongs to the bass (lower) staff; in a multi-part
   score it defaults to the lower staff of the first multi-staff part, or the last staff overall, and

@@ -210,7 +210,8 @@ whose lower staff is accompaniment:
    that reads the audited model and writes a `guitar-pro-ir/1`: keep the upper-staff events
    (notes, rests, dots, tuplets, grace beats as `grace: "beforeBeat"` sixteenths, tie
    start/stop, arpeggios as `arpeggio: "down"` (IR naming: low-to-high roll, the printed up
-   arrow) with `arpDur = max(30, min(480, ticks / 8))` on the 960/quarter tick scale), map every
+   arrow) with `arpDur = max(30, min(240, ticks / 8))` on the 960/quarter tick scale (cap: an
+   eighth note)), map every
    pitch through the fingering table and assert
    `tuning + fret == midi` before writing the IR. The IR has one global tempo: carry the model's
    tempo list in a side field and, after `alphaTexFromIr` → `importAlphaTex` → `patchScoreModel`,

@@ -343,9 +343,9 @@ Resolve in this order:
   low-to-high roll); GPIF names the low-to-high roll `Down`, so the builder inverts the printed
   direction — do not "fix" that back (`techniques.md` → Arpeggio direction and duration scale).
   Printed scores carry no roll speed: the builder spreads the chord over a quarter of the event's
-  own tick value, floored at GP's minimum of 30 and capped at its maximum of 480 on the 480-tick
-  scale (`pdf-model-schema.md`, `arpeggios`). A quarter chord stores 120, a half chord 240, a
-  whole-note chord 480 (the cap); a 32nd chord stores 30 (the floor).
+  own tick value, floored at GP's minimum of 30 and capped at an eighth note (240 on the 480-tick
+  scale; `pdf-model-schema.md`, `arpeggios`). A quarter chord stores 120, a half- or whole-note
+  chord 240 (the cap), and a 32nd chord 30 (the floor).
 - **Pitch spelling** follows the source: read the letter/accidental from the notehead position and
   the in-bar accidental state, keep enharmonics as printed (`B#`, `E#`, `F##`), and write double
   sharp as `x`. alphaTab alone spells by key signature; the builder rewrites both pitch properties

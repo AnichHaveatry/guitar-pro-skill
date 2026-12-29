@@ -360,12 +360,13 @@ def audit(gp_path, model):
                         errors.append(f"{vlabel} beat {event_index}: arpeggio {actual_arpeggio} != {expected_arpeggio_text}")
                     if expected_arpeggio_text and not event.get("grace"):
                         # Printed score has no roll speed: the builder spreads the chord over a quarter of
-                        # the event's ticks (alphaTab brushDuration) and GP stores that time in
-                        # 480/quarter ticks: max(30, min(480, ticks / 8)) on the audit's 960/quarter ticks.
+                        # the event's ticks (alphaTab brushDuration), capped at an eighth note, and GP
+                        # stores that time in 480/quarter ticks: max(30, min(240, ticks / 8)) on the
+                        # audit's 960/quarter ticks.
                         arp_prop = next((p for p in beat.findall("XProperties/XProperty")
                                          if p.get("id") == "687931393"), None)
                         got_arp_dur = int(text(arp_prop, "Int", "-1")) if arp_prop is not None else None
-                        want_arp_dur = max(30, min(480, round(beat_ticks(beat) / 8)))
+                        want_arp_dur = max(30, min(240, round(beat_ticks(beat) / 8)))
                         if got_arp_dur != want_arp_dur:
                             errors.append(f"{vlabel} beat {event_index}: arpeggio duration {got_arp_dur} != {want_arp_dur}")
                     actual_dynamic = DYN_NAME.get(text(beat, "Dynamic"))
