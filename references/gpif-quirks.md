@@ -289,6 +289,10 @@ probe exports. A drum-kit track is one staff (`Staves/Staff` with the usual 6-ze
   second track stays invisible in its output. For another track write a small probe with
   `renderer.renderScore(score, [trackIndex])` (partial SVG per `partialRenderFinished` event; each
   page is one wide system).
+- `gp_render_pages.mjs` writes each partial render — one system — as its own page, so a page is a
+  wide, short strip on an otherwise blank page; a mostly empty page is complete. For visual
+  review crop each page PNG into left/right halves and upscale them so TAB digits, accidentals
+  and tempo marks are legible at full width.
 - alphaTab paints notes of non-first voices (voice index > 0) with `secondaryGlyphColor`
   (`rgba(0,0,0,0.39)`): a kick voice or lower piano voice looks grey in previews although GP draws
   it black. Not a file defect.

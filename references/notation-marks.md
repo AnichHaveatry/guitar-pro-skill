@@ -120,6 +120,12 @@ passage printed under an 8va line: write the notes at sounding pitch (printed + 
 the octave above. `note.octave/tone` (the alphaTab model) and GPIF `ConcertPitch` are the
 sounding pitch; GPIF `TransposedPitch` is the displayed (printed) pitch.
 
+**Ties under an ottava**: alphaTab gives a tie destination note the sounding pitch of its tie
+origin, so a tie that starts under an 8va line carries the raised `Midi` on the continuation note.
+Include the tied continuation beat in the ottava's `beats` (the printed line normally covers the
+tied note); `pdf_gp_audit` compares the destination's `Midi − ottava shift` with the model's
+printed pitch and otherwise reports a Midi mismatch on the tie's second note.
+
 **Octave clef** (the little “8” printed on the clef itself, e.g. a guitar folio using a treble
 clef with 8 above): a `<Bar>`-level element, not beat level —
 

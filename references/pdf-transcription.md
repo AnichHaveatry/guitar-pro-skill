@@ -239,14 +239,20 @@ Limits — read the extractor `warnings` first; each is a review item, not a suc
 - Key-signature window: the reader collects sharp/flat glyphs within 10 spaces right of the staff
   start. On a system whose first note carries an accidental printed just after the key signature,
   that accidental can be counted as one more key glyph (wrong key, swallowed accidental). Check the
-  first accidental of each system; a job wrapper can narrow the window for that engraving.
+  first accidental of each system; a job wrapper can narrow the window for that engraving. When a
+  system's key signature differs from its neighbours or the piece's key, count the sharp/flat
+  glyphs right of the clef on the rendered system crop (a 2-sharp D major signature can come out
+  as 3) and correct that system's bars in the model.
 - Dashed ottava lines down to about 2.5 spaces are detected. A bare arpeggio squiggle with no
   arrowhead is rolled low-to-high (`direction: up`) with a warning — confirm descending rolls.
 - Pedals: a horizontal line below the staff with no `Ped.` text and no pedal already open is not a
   pedal (warning only), so stray rules do not invent pedal spans.
 - Tempo: the digit reader is a width/counter heuristic. Outline glyphs can turn `3`/`4`/`5` into
   `0` or drop them (e.g. `115` → `110`, `134` → `100`). Compare `tempo` with the printed marks on
-  the overlay and correct the model before building; do not trust a plausible-looking BPM.
+  the overlay and correct the model before building; do not trust a plausible-looking BPM. Bar
+  membership and beat position are unreliable too: measure the dark glyph runs in a strip above
+  the treble top line per bar (their x-extents against the bar's event x positions) to confirm the
+  bar, the bpm and a mid-bar `ratio` (a mark printed over beat 3 of 4/4 → `0.5`).
 - `master` repeats, endings, fermatas and `directions` are not detected on this path.
 
 ### Gate 2 — close the model before building
@@ -349,7 +355,9 @@ Resolve in this order:
   frames: a bracket standing near the gap or the other staff can be attached to the wrong staff or
   read as `8vb`/`dim.` instead of `8va`. When it covers only one voice (an upper voice on a bass
   clef, an ornamental run over a sustained chord), put that voice's beats only; the sustained voice
-  keeps concert pitch.
+  keeps concert pitch. A tie whose origin sits under an 8va line keeps the raised pitch on its
+  continuation: include the tied continuation beat in the ottava's `beats`
+  (`notation-marks.md`, Ottava lines — ties under an ottava).
 - **Dynamics** belong to the staff the model attaches them to. The model binds each mark to one
   staff/voice and the other staff keeps its previous level (default `mf`); do not copy a mark to
   the other staff. A mark printed near the gap of a grand staff stays on its own staff (check the

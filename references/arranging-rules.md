@@ -206,3 +206,17 @@ whose lower staff is accompaniment:
    reproduce the source's sustained notes.
 7. After compiling/rendering: read every preview page and check the TAB numbers against the
    intended voicings, especially high-position passages (frets ≥ 10) and rolled chords.
+8. **From a `guitar-pro-pdf-score/1` model (PDF-derived piano score).** Write a generator script
+   that reads the audited model and writes a `guitar-pro-ir/1`: keep the upper-staff events
+   (notes, rests, dots, tuplets, grace beats as `grace: "beforeBeat"` sixteenths, tie
+   start/stop, arpeggios as `arpeggio: "down"` (IR naming: low-to-high roll, the printed up
+   arrow) with `arpDur = max(30, min(480, ticks / 8))` on the 960/quarter tick scale), map every
+   pitch through the fingering table and assert
+   `tuning + fret == midi` before writing the IR. The IR has one global tempo: carry the model's
+   tempo list in a side field and, after `alphaTexFromIr` → `importAlphaTex` → `patchScoreModel`,
+   clear the master bars' `tempoAutomations` and push one
+   `Automation.buildTempoAutomation(false, ratio, bpm, 2)` per printed mark; prefix the alphaTex
+   bar lines whose meter differs from the previous bar with `\ts N D ` (`techniques.md`, alphaTab
+   model notes). Export, run `postProcessGpif`, verify with `gp_verify --expect` (the IR diff
+   covers the single guitar track) and read the rendered pages; `pdf_gp_audit` checks the
+   model-built piano file, not the arrangement.

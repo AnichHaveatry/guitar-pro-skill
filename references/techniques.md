@@ -127,6 +127,12 @@ over from the source is listed in `SKILL.md` → Known limits.
   the initial tempo comes from the alphaTex `\tempo` header — do not assign `score.tempo`. Add a
   tempo automation with `M.Automation.buildTempoAutomation(false, ratioPosition, value, reference)`
   (reference index and GPIF `<Value>` semantics: `notation-marks.md`, Tempo).
+- **alphaTex inline meta is bar-start only**: `\tempo …` placed before a bar line takes effect at
+  that bar's start (ratio 0) only. For mid-bar tempo changes or two tempo marks in one bar, patch
+  the tempo map after `importAlphaTex`: clear every `masterBars[i].tempoAutomations` and push one
+  `M.Automation.buildTempoAutomation(false, ratio, bpm, 2)` per printed mark onto its bar (reference
+  2 = quarter). A meter change works as inline meta before the bar line (`\ts 2 4 ` on the 2/4 bar,
+  `\ts 4 4 ` on the next bar).
 - `score.stylesheet.hideDynamics = true` hides dynamic marks in the rendered SVG/TAB preview.
 - Non-stringed notes: set `note.octave = floor(midi/12)`, `note.tone = midi%12` and leave
   `note.string`/`note.fret` unset (`NaN`); `note.isPiano` is then true.
