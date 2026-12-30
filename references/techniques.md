@@ -137,6 +137,10 @@ over from the source is listed in `SKILL.md` → Known limits.
 - `score.stylesheet.hideDynamics = true` hides dynamic marks in the rendered SVG/TAB preview.
 - Non-stringed notes: set `note.octave = floor(midi/12)`, `note.tone = midi%12` and leave
   `note.string`/`note.fret` unset (`NaN`); `note.isPiano` is then true.
+- Setting note techniques directly on the alphaTab model (ties, hammer-on/pull-off, slides,
+  vibrato, palm mute, let ring, bend points, beat legato slurs, `track.name` / `track.shortName`)
+  when a score is built without IR: `gpif-quirks.md` → alphaTab model / exporter notes and
+  "Technique encodings that round-trip exactly".
 - alphaTab internal `note.string` is reversed relative to IR/alphaTex: `note.string = nStrings -
   IR.string + 1` (alphaTab 1 = lowest, nStrings = highest; IR/alphaTex 1 = highest). GPIF
   `<String>` is 0-based from the lowest string; the exporter writes `note.string - 1`, and

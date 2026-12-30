@@ -189,7 +189,9 @@ the `Tuning` property must never be removed, and the multi-track/transposition/l
    rhythm to a 32nd/64th so they print shorter than their principal note; leave stem direction
    unset (`beat.preferredBeamDirection`) so Guitar Pro decides stems itself. To build manually
    instead, use the alphaTab object model (one or more tracks; notes as non-stringed notes, see
-   `references/techniques.md` → alphaTab model notes), call `score.finish(settings)`, export with
+   `references/techniques.md` → alphaTab model notes; stringed TAB tracks in a mixed file use the
+   same model with `track.name`/`track.shortName` and the note/beat technique flags listed in
+   `references/gpif-quirks.md` → alphaTab model / exporter notes), call `score.finish(settings)`, export with
    `Gp7Exporter`, then run `postProcessPianoGpif(gpifXml, tunings)` **and**
    `applyGpRsePatch(gpifXml, undefined, trackConfigs)` from `toolkit/scripts/gp_lib.mjs` on the
    `Content/score.gpif` entry and repack the container (`toolkit/examples/piano_gp_example.mjs` is

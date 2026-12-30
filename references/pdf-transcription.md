@@ -277,6 +277,56 @@ Limits — read the extractor `warnings` first; each is a review item, not a suc
   voice order, so a pedal can start at 0.25 or a whole pedal can vanish).
 - `master` repeats, endings, fermatas and `directions` are not detected on this path.
 
+### TAB technique marks on fontless vector pages
+
+Band-score TAB staves carry no text layer: technique marks are small glyphs and line strokes
+classified by outline signature `(op, nc, nl, width, height)` and read against that band's own
+staff lines (`row = round((cy - top) / space)`, string = row + 1 from the top line). Keep mark
+detection in a job-side pass over the same atoms that produced the notes (one mark record per
+mark in PDF coordinates with page and band) and attach marks to beats in a second pass; verify
+one rendered crop per mark type before trusting a signature and widen the whole class when a
+glyph variant is missed instead of editing bars.
+
+- **P.M.**: glyphs `P . M .` below the staff. A dashed line from the label spans right (often
+  ending in a tick): mute every attacked beat from the label to the line end; a label without a
+  line mutes the beat above it. Some pages print one P.M. per note. The dots share the P's
+  baseline (`BOTY`), which can sit ~3 pt lower than the P's own bottom — a tight tolerance drops
+  every label. The `P` of the band above leaks into the next band's "above staff" zone unless it is
+  rejected by the following `. M` on the same baseline.
+- **let ring**: italic letters + dashed line with an end tick; the text can sit inside the staff
+  just above the bottom line. Applies to every note between text start and line end.
+- **Vibrato**: runs of small wave glyphs above the staff; the run's left end marks the note.
+- **Hammer-on / pull-off**: capital `H` / `P` above an arc. Arcs can sit ~2.4 spaces above the top
+  line — a window that stops one space above the staff loses them. One arc can carry several
+  letters (e.g. H then P over a three-note figure): split it into adjacent beat pairs by whichever
+  pair's midpoint is nearest each letter.
+- **Slides**: `sl.` over an arc, or short wedge strokes between the two frets — with or without
+  the `sl.` text. Chord slides draw one stroke per sliding string (vertically near that string's
+  line; strokes can be 2.5–3 spaces wide and nearly flat). A wedge running off the last note past
+  the barline is a slide out. `sl.` letter outlines and digit outlines can collide, so confirm a
+  slide label by the arc or stroke next to it.
+- **Ties**: parenthesised fret numbers are tie destinations. They chain over repeated chords and
+  hold over other notes (a pedal note tied across palm-muted X repeats); the first note of a chain
+  can be printed with parentheses and no earlier origin — keep it plain and let the next
+  parenthesised repeat tie from it. Resolve each parenthesised note by row to the note on that
+  string and link to the most recent note on the same string and fret.
+- **Bends**: an up arrow (thin slanted stroke, filled triangular head at the top) with a text
+  label (`full`, or small digits with a slash for fractions: `½`, `1½`, …), optionally a release
+  stroke whose head lands at the bottom on a parenthesised tie destination. Long bends carry the
+  label near the head. On a chord the arrow's bottom end picks the string (row whose line is
+  nearest `arrow.y1 + half a digit height`). Digit-less stems under the arrow span are the bend's
+  time positions, not re-attacks: merge them into the origin note's duration, keep the
+  parenthesised release note as a tie destination and put bend + release on the origin. A release
+  arrow's top-head test false-positives on the up arrow's head — pair an up arrow with the release
+  arrow that starts at its `x1`. A pull-off letter after a bend is an ordinary P whose origin is
+  the bend note.
+- **Attachment order**: bends/merge first (merged stems stay as ghosts that map to their owner
+  beat), then P.M. / let ring / vibrato / H-P / slides / ties / slurs resolve coordinates against
+  all position beats; export drops the ghosts. Unlabelled arcs: same string+fret on both ends is a
+  tie, otherwise a slur chain (`beat.isLegatoOrigin`) over the beats in between. An arc ending at
+  the right system edge is the outgoing half handled by the next page's left-edge arc; an arc into
+  a grace beat is a slur on the previous beat.
+
 ### Gate 2 — close the model before building
 
 Resolve in this order:

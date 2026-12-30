@@ -266,7 +266,27 @@ probe exports. A drum-kit track is one staff (`Staves/Staff` with the usual 6-ze
   through `Note.findTieOrigin` → `getNoteOnString`, so in a piano track (where every note also
   carries a GP String/Fret) tied chord notes can pick the wrong origin/fret after reload. The GPIF
   `<Tie origin="true" destination="false"/>` attributes the exporter writes are right — verify
-  ties on the GPIF text, not on the reloaded alphaTab model.
+  ties on the GPIF text, not on the reloaded alphaTab model. `Note.chain()` also copies the linked
+  origin's `fret`/`octave`/`tone` onto the destination, so on TAB tracks a tie destination reloads
+  with the origin's fret — right only when the origin is the adjacent note on the same string; a
+  pedal note held over other notes or a chain through repeated chords reloads with the wrong fret
+  even though the file is right. Compare destination frets only for adjacent ties; elsewhere check
+  `<Tie>` attributes in the GPIF and the pre-export model.
+- **Setting techniques on the exporter's model directly** (TAB / mixed tracks built without IR):
+  `note.isTieDestination = true` (finish links the origin to the previous note on the same string),
+  `note.isHammerPullOrigin = true` (destination = next note on the same string; the flag is cleared
+  when there is none), `note.slideOutType = M.SlideOutType.Legato | OutUp` (Legato links
+  `slideTarget` to the next note on the same string; OutUp → `Slide` Flags 8), `note.vibrato =
+  M.VibratoType.Slight`, `note.isPalmMute`, `note.isLetRing`, bends via `addBendPoint` (see
+  "Technique encodings" above) and `beat.isLegatoOrigin = true` for a slur chain (the exporter
+  writes `<Legato origin="true" destination="false"/>`; the destination side comes from the
+  previous beat, so consecutive beats give origin → both → destination). In the GPIF text
+  HopoOrigin / HopoDestination / PalmMuted / Bended / Slide are `Property` elements, LetRing and
+  Vibrato are plain elements, ties are `<Tie origin="true" destination="false"/>`.
+- **Track names.** `track.name` → `<Name>`, `track.shortName` → `<ShortName>` (both CDATA). GP
+  prints the full name on the first system and the short name on later systems (alphaTab previews
+  the short name beside later systems). Instrument sets also write `<Name>` elements, so anchor
+  name checks on `<Track id="n"><Name>`.
 - **Loader ignores GP's arpeggio duration.** It reads only the brush duration XProperty
   (687935489), not 687931393/687931394, so a reloaded arpeggio beat shows `brushDuration = 0`.
   The file is correct: assert the XProperties in the GPIF text.
@@ -293,6 +313,13 @@ probe exports. A drum-kit track is one staff (`Staves/Staff` with the usual 6-ze
   - Only the bend offsets quantise (middle offsets 12 → 12.5 %): harmless, reported as warnings.
     Other shapes (e.g. `destinationOffset 40/60` combined with certain middle points, pre-bend
     origins) are silently normalised — stick to the canonical shapes above.
+  - Building the shapes from the alphaTab model: `note.addBendPoint(new M.BendPoint(offset, value))`
+    (sets `bendType = Custom`; offset 0–60, value in quarter tones; `peak = GP value / 25`, so
+    half 2, full 4, 1½ tones 6). Up-only: 3 points `(0, 0) (7.2, peak/2) (15, peak)` —
+    `Note.finish()` collapses Custom to `[origin, destination]`, so the GPIF middle becomes the
+    midpoint (offset 12.5 %, value peak/2). Bend + release: 4 points
+    `(0, 0) (10.2, peak) (20.4, peak) (30, 0)` — equal middles with destination < origin stay 4
+    points (`BendRelease`: GPIF offsets 17/34/50, middle = peak, destination 0 @ 50).
 - **Hammer-on / pull-off** (`hopo`): mark the origin note `"start"`, middle notes of a chain
   `"both"`, the final destination `"stop"`. (GPIF writes `HopoOrigin` on origins and
   `HopoDestination` on destinations; alphaTab emits `{h}` only on `start`/`both`.)
