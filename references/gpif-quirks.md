@@ -232,6 +232,12 @@ probe exports. A drum-kit track is one staff (`Staves/Staff` with the usual 6-ze
   `--set System/horizontalTrackNameOnFirstSystem=true --set System/horizontalTrackNameOnOtherSystems=true
   -o out.gp --drop-gp8-stylesheets`; in the alphaTab model the same switch is
   `score.stylesheet.firstSystemTrackNameOrientation = 0` / `otherSystemsTrackNameOrientation = 0`.
+- **Bar numbers on every bar**: `System/barIndexDrawType` — `1` = number only at each system
+  start (what `Gp7Exporter` writes), `0` = number above every bar (GP8's "number every bar";
+  GP8 re-saves keep whichever the user chose). Not stored in GPIF, and alphaTab's SVG preview
+  ignores it (it keeps drawing system-start numbers either way) — verify in GP8. For a faithful
+  copy of a scrolling GP8 view that numbers every bar: `gp_binary_stylesheet.py out.gp --set
+  System/barIndexDrawType=0 -o out.gp` (see `references/gp8-scroll-tab-video.md`).
 
 ## alphaTab model / exporter notes
 

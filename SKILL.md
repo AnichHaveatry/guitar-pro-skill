@@ -104,6 +104,7 @@ file is done. `PASS` means the re-parsed `.gp` matches the intended IR event-by-
 | `references/pdf-transcription.md` | PDF/image transcription workflow: source routing, gates, faithful-reading rules (pedals, dynamics, arpeggios, credits), TAB technique marks on fontless pages (bends, slides, ghost notes, brush, staccato, sections, drum ties), rule evolution |
 | `references/pdf-model-schema.md` | editing `guitar-pro-pdf-score/1` or adding a field/mark to the PDF builder — the model field contract |
 | `references/pdf-subagents.md` | delegating multi-page review or independent glyph investigations with file contracts |
+| `references/gp8-scroll-tab-video.md` | source is a video / screen capture of Guitar Pro 8's horizontally scrolling TAB (or GP8-rendered TAB images): frame stitching into a clean strip, GP8 scroll-view reading rules (rhythm row rests, tuplet brackets, ties vs ghost circles, bends, shift slides, slide-ins, dead-note chords), every-bar numbering patch (`System/barIndexDrawType=0`) |
 
 ## Workflow A — inspect an existing `.gp`
 
@@ -157,6 +158,12 @@ the source file used RSE/audio.
   rewrite the extractor per score. OMR packages are only rough drafts (the surveyed TAB-capable
   option is ≈ 59% accurate). For a published piece, check its standard score layout first
   (`references/pdf-transcription.md`, Gate 0).
+- Video / screen capture of a scrolling Guitar Pro 8 TAB (bottom strip of a performance video):
+  follow `references/gp8-scroll-tab-video.md` — extract and align the scrolling frames into a
+  clean TAB strip, transcribe with the GP8 scroll-view rules (rest hooks in the rhythm row,
+  tuplet bracket spans, parentheses vs circle ghost notes, bend offset/tie conventions, `shift`
+  vs `legato` slides, slide-in strokes, dead-note chord sizes), then patch
+  `System/barIndexDrawType=0` so every bar carries its number like the source.
 - Placing transcribed notes on the fretboard: follow `references/fretboard-fingering.md` — read the
   clef/octave first (never silently transpose) and choose fingerings by shape instead of piling
   notes on one string.

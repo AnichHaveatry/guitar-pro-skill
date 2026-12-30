@@ -325,6 +325,9 @@ digit-less stem column (same x as a tied companion, no digit) is a **tie continu
   - **Cross-system legato slides**: a slide stroke/arc running off the right end of a system is a
     legato slide into the first note on the same string at the next system/page, not a slide
     out. Resolve it against the next line's first note column before falling back to a tie/slur.
+  - **GP8-rendered TAB**: `sl.` with a plain diagonal stroke and no slur arc is a shift slide
+    (`slideOut: "shift"`), not legato; slide-in strokes before a note and chord slide-out strokes
+    follow the same rules (details: `gp8-scroll-tab-video.md`).
 - **Ties vs ghost notes (parentheses)**:
   - A parenthesised fret number is a **tie destination only when it has a tie origin**: an arc
     into it, or the bend/release tie chain built from its bend arrows. A parenthesised note with
@@ -368,6 +371,12 @@ digit-less stem column (same x as a tied companion, no digit) is a **tie continu
   - Parentheses inside a bend chain mark the tied continuation column (e.g. the parenthesised
     peak/release column), not a ghost; a parenthesised note elsewhere with no tie origin is a
     ghost.
+  - **GP8-rendered TAB (`full` label)**: a slow bend whose arrow head lands near the end of a
+    long note needs `destinationOffset` = that position in % of the note (e.g. 75 on a dotted
+    half). Bend origin tied forward to a parenthesised same-fret note: put `Hold` (`origin`/`middle`/
+    `destination` 100, offsets 50/50/100) on the tied continuation; if the tie instead arrives
+    INTO the bend note, the following same-fret note takes no bend mark (a `Hold` there renders a
+    second "full" arrow). See `gp8-scroll-tab-video.md`.
   - A release arrow's top-head test false-positives on the up arrow's head — pair an up arrow
     with the release arrow that starts at its `x1`. A pull-off letter after a bend is an ordinary
     P whose origin is the bend's release-end (last tied) note.
