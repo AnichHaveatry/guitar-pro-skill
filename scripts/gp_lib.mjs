@@ -770,6 +770,113 @@ export function postProcessPianoGpif(gpifXml, tunings = PIANO_STAFF_TUNINGS) {
   return { gpifXml, tuned, notes };
 }
 
+// Multi-track counterpart of postProcessPianoGpif: give ONE track of a score that also holds stringed
+// (TAB) or percussion tracks the GP-native piano layout. `trackIndex` is the 0-based GPIF <Track> order.
+// - the target track's staves get the tuning properties/names (postProcessPianoGpif rewrites EVERY
+//   staff and note of the file, which would clobber stringed tracks);
+// - String/Fret are recomputed only for notes in the bars of that track (its staff-slot offset in each
+//   MasterBar's <Bars> list), other tracks' notes are left untouched;
+// - the track's simile bars are emptied to <Voices>-1 -1 -1 -1</Voices> as GP itself stores them
+//   (alphaTab needs a rest beat per voice to export);
+// - the <Key> TransposeAs spelling fix is global (keys live on the MasterBar).
+export function postProcessPianoTrackGpif(gpifXml, trackIndex, tunings = PIANO_STAFF_TUNINGS) {
+  const blocks = [...gpifXml.matchAll(/<Track\b[^>]*>[\s\S]*?<\/Track>/g)];
+  if (!blocks[trackIndex]) throw new Error(`postProcessPianoTrackGpif: track ${trackIndex} not found (${blocks.length} tracks)`);
+  const staffCounts = blocks.map((b) => (b[0].match(/<Staff>/g) || []).length);
+  let staffOffset = 0;
+  for (let i = 0; i < trackIndex; i++) staffOffset += staffCounts[i];
+  const nStaves = staffCounts[trackIndex];
+  let tuned = 0;
+  const newBlock = blocks[trackIndex][0].replace(/<Staff>[\s\S]*?<\/Staff>/g, (staff) => {
+    const t = tunings[tuned] ?? tunings[tunings.length - 1];
+    const tuningXml = `<Property name="Tuning"><Pitches>${t.pitches}</Pitches><Flat/><Instrument>${t.instrument}</Instrument><Label><![CDATA[]]></Label><LabelVisible>true</LabelVisible></Property>`;
+    let out = staff;
+    if (/<Property name="Tuning">[\s\S]*?<\/Property>/.test(out)) out = out.replace(/<Property name="Tuning">[\s\S]*?<\/Property>/, tuningXml);
+    else out = out.replace(/(<Property name="TuningFlat"><Enable\/><\/Property>)/, `${tuningXml}$1`);
+    out = out.replace(/(<Property name="PartialCapoStringFlags"><Bitset>)[\s\S]*?(<\/Bitset><\/Property>)/, `$1${t.bits}$2`);
+    out = out.replace(/(<Property name="TuningFlat"><Enable\/><\/Property>)/, '$1<Name><![CDATA[Standard]]></Name>');
+    tuned++;
+    return out;
+  });
+  let xml = gpifXml.slice(0, blocks[trackIndex].index) + newBlock + gpifXml.slice(blocks[trackIndex].index + blocks[trackIndex][0].length);
+  const pitches = tunings.map((t) => t.pitches.split(/\s+/).map(Number));
+  const bar2staff = new Map();
+  const mb = /<MasterBars>([\s\S]*?)<\/MasterBars>/.exec(xml);
+  if (mb) {
+    for (const m of mb[1].matchAll(/<Bars>([^<]+)<\/Bars>/g)) {
+      const ids = m[1].trim().split(/\s+/);
+      for (let s = 0; s < nStaves; s++) if (ids[staffOffset + s] !== undefined) bar2staff.set(ids[staffOffset + s], s);
+    }
+  }
+  const voiceBeats = new Map();
+  for (const m of xml.matchAll(/<Voice id="(\d+)">\s*<Beats>([^<]*)<\/Beats>\s*<\/Voice>/g)) voiceBeats.set(m[1], m[2].trim().split(/\s+/));
+  const beatNotes = new Map();
+  for (const m of xml.matchAll(/<Beat id="(\d+)">([\s\S]*?)<\/Beat>/g)) {
+    const n = /<Notes>([^<]*)<\/Notes>/.exec(m[2]);
+    beatNotes.set(m[1], n ? n[1].trim().split(/\s+/) : []);
+  }
+  const noteStaff = new Map();
+  const simileBars = [];
+  for (const m of xml.matchAll(/<Bar id="(\d+)">([\s\S]*?)<\/Bar>/g)) {
+    const staff = bar2staff.get(m[1]);
+    if (staff === undefined) continue;
+    if (/<SimileMark>/.test(m[2])) simileBars.push(m[1]);
+    const vs = /<Voices>([^<]+)<\/Voices>/.exec(m[2]);
+    if (!vs) continue;
+    for (const vid of vs[1].trim().split(/\s+/)) {
+      if (vid === '-1') continue;
+      for (const bid of voiceBeats.get(vid) ?? []) for (const nid of beatNotes.get(bid) ?? []) noteStaff.set(nid, staff);
+    }
+  }
+  for (const barId of simileBars) {
+    const barM = new RegExp(`<Bar id="${barId}">([\\s\\S]*?)</Bar>`).exec(xml);
+    if (!barM) continue;
+    const oldVoiceIds = ((/<Voices>([^<]+)<\/Voices>/.exec(barM[1]) || [])[1] || '').trim().split(/\s+/).filter((v) => v && v !== '-1');
+    for (const vid of oldVoiceIds) {
+      for (const bid of voiceBeats.get(vid) ?? []) {
+        for (const nid of beatNotes.get(bid) ?? []) xml = xml.replace(new RegExp(`<Note id="${nid}">[\\s\\S]*?</Note>`), '');
+        xml = xml.replace(new RegExp(`<Beat id="${bid}">[\\s\\S]*?</Beat>`), '');
+      }
+      xml = xml.replace(new RegExp(`<Voice id="${vid}">[\\s\\S]*?</Voice>`), '');
+    }
+    if (oldVoiceIds.length) {
+      const newBar = barM[0].replace(/<Voices>[^<]+<\/Voices>/, `<Voices>${Array(4).fill('-1').join(' ')}</Voices>`);
+      xml = xml.replace(barM[0], () => newBar);
+    }
+  }
+  let notes = 0;
+  xml = xml.replace(/<Note id="(\d+)">([\s\S]*?)<\/Note>/g, (whole, id, body) => {
+    const staff = noteStaff.get(id);
+    if (staff === undefined) return whole;
+    const pm = /<Properties>([\s\S]*?)<\/Properties>/.exec(body);
+    if (!pm) return whole;
+    const props = pm[1];
+    const midiM = /<Property name="Midi">\s*<Number>(\d+)<\/Number>/.exec(props);
+    const cp = /<Property name="ConcertPitch">[\s\S]*?<\/Pitch><\/Property>/.exec(props);
+    const tp = /<Property name="TransposedPitch">[\s\S]*?<\/Pitch><\/Property>/.exec(props);
+    if (!midiM || !cp || !tp) return whole;
+    const midi = Number(midiM[1]);
+    const tuning = pitches[staff] ?? pitches[0];
+    let s = 0, f = midi - tuning[0];
+    for (let i = tuning.length - 1; i >= 0; i--) if (tuning[i] <= midi) { s = i; f = midi - tuning[i]; break; }
+    let extra = props;
+    // alphaTab's exporter assigns its own String/Fret to non-stringed notes (FingeringAssigner) and writes them
+    // in the stringed branch; drop them here since GP-native String/Fret are added below
+    for (const re of [/<Property name="ConcertPitch">[\s\S]*?<\/Pitch><\/Property>/, /<Property name="TransposedPitch">[\s\S]*?<\/Pitch><\/Property>/, /<Property name="Midi">[\s\S]*?<\/Number><\/Property>/, /<Property name="Octave">[\s\S]*?<\/Number><\/Property>/, /<Property name="Tone">[\s\S]*?<\/Step><\/Property>/, /<Property name="String"><String>-?\d+<\/String><\/Property>/, /<Property name="Fret"><Fret>-?\d+<\/Fret><\/Property>/]) extra = extra.replace(re, '');
+    notes++;
+    const newProps = `${cp[0]}<Property name="Fret"><Fret>${f}</Fret></Property><Property name="Midi"><Number>${midi}</Number></Property><Property name="String"><String>${s}</String></Property>${tp[0]}${extra}`;
+    return `<Note id="${id}">${body.replace(pm[0], `<Properties>${newProps}</Properties>`)}</Note>`;
+  });
+  xml = xml.replace(/<Key>([\s\S]*?)<\/Key>/g, (m, inner) => {
+    const acc = /<AccidentalCount>\s*(-?\d+)\s*<\/AccidentalCount>/.exec(inner);
+    if (!acc) return m;
+    const mode = /<Mode>\s*([A-Za-z]+)\s*<\/Mode>/.exec(inner);
+    const spelling = Number(acc[1]) < 0 ? 'Flats' : 'Sharps';
+    return `<Key><AccidentalCount>${acc[1]}</AccidentalCount>${mode ? `<Mode>${mode[1]}</Mode>` : ''}<TransposeAs>${spelling}</TransposeAs></Key>`;
+  });
+  return { gpifXml: xml, tuned, notes, simileBars: simileBars.length };
+}
+
 // Guitar Pro's RSE (Realistic Sound Engine) piano blocks, copied verbatim from a file that Guitar Pro
 // 8.1.3 saved after touching an alphaTab-generated piano score. alphaTab's exporter writes only
 // <Path>Midi/0</Path> + MIDI sound and no MasterTrack RSE; Guitar Pro 8 opens such a file but the

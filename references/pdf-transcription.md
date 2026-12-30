@@ -253,6 +253,28 @@ Limits — read the extractor `warnings` first; each is a review item, not a suc
   membership and beat position are unreliable too: measure the dark glyph runs in a strip above
   the treble top line per bar (their x-extents against the bar's event x positions) to confirm the
   bar, the bpm and a mid-bar `ratio` (a mark printed over beat 3 of 4/4 → `0.5`).
+- Barlines: some profiles draw a barline as stacked pieces (one vertical per staff) and long note
+  stems cross a staff plus the gap. Group the thin verticals into x columns (≈1 space tolerance)
+  and keep a column only when its pieces chain into a span covering the whole system (first staff
+  top line to last staff bottom line, pieces ≤ 0.5 space apart); stems never reach both ends. A
+  right staff edge that runs on past a final barline (courtesy key signature) is not a bar
+  boundary — insert the edge only when the leftover stretch is wide (≥ 12 % of the system width).
+- Stem ownership: a long ledger-line note (bass octave far below the staff, high run above the
+  next staff) puts a stem end outside the system. Assign a stem to the system whose staff span the
+  stem interval (both ends + head) overlaps most, not by testing the two endpoints.
+- Renderer outline deviation: a profile's glyphs can differ from `glyph-rules.json` by 0.01–0.5
+  space (PDFKit: sixteenth rest 1.48 wide, triplet digit 0.99, italic f 2.14, mp's p 1.86). When a
+  whole class of marks is missed (dynamics, rests, tuplet digits) measure the actual glyph and
+  widen the rule bounds rather than patching bars by hand, and record the evidence in the rule.
+  A clef rule whose bounds also catch a sub-path of another clef (the detached inner curl of a
+  treble clef, nc 20, 1.39×2.39 space) overrides the right clef — bound rules by the complete
+  glyph outline.
+- Job-side edits the fontless path leaves open: split two-voice bars into `voices[staff]`; put
+  printed expression words (`cresc.`, `dim.`) into `free_text` beats and recompute `dims` direction
+  (automatic marks are always `decresc`); judge graphic marks without a detector (fall-offs, thick
+  tremolo slashes, X noteheads on a pitched staff) from rendered crops and record what was dropped;
+  re-check pedal/dim tick positions in split-voice bars (the automatic anchor walks the merged
+  voice order, so a pedal can start at 0.25 or a whole pedal can vanish).
 - `master` repeats, endings, fermatas and `directions` are not detected on this path.
 
 ### Gate 2 — close the model before building

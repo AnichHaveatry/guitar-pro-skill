@@ -69,7 +69,7 @@ as `toolkit/scripts/…` (see "Work on a job copy of the toolkit" above):
 | `scripts/gp_read.mjs <file> [--json] [--bar N]` | Parse `.gp` / `.gpif` / `.gp3–.gp5` / `.gpx` / MusicXML → readable summary or IR JSON |
 | `scripts/gp_compile.mjs <input> -o <out.gp> [--dump-tex] [--quiet]` | Compile IR JSON / alphaTex / MusicXML / GP → `.gp`, then auto-verify |
 | `scripts/gp_verify.mjs <file.gp> [--expect ir.json] [--render out.svg] [--width N]` | Structural invariants, IR event diff, headless SVG preview |
-| `scripts/gp_lib.mjs` | Shared library (import from custom scripts when needed): IR/GPIF conversion, `postProcessGpif`, `postProcessPianoGpif` (all staff tunings and String/Fret positions), `applyGpRsePatch` (per-track GP8 piano RSE patch), `makeSettings`, rendering |
+| `scripts/gp_lib.mjs` | Shared library (import from custom scripts when needed): IR/GPIF conversion, `postProcessGpif`, `postProcessPianoGpif` (all staff tunings and String/Fret positions), `postProcessPianoTrackGpif` (same for ONE track of a mixed piano + stringed/percussion file), `applyGpRsePatch` (per-track GP8 piano RSE patch), `makeSettings`, rendering |
 | `scripts/pdf_transcribe.py` | PDF probe and model extraction (SMuFL text-layer and fontless-vector single/multi-staff PDFs), model audit, diagnostics (`events`, `raw`, `crop`, `overlay`) and self-test |
 | `scripts/omr_audiveris.sh <pdf\|png\|jpg> --out <dir>` | Optional: run an installed Audiveris 5.11+ (`AUDIVERIS_BIN`) as an external process and export a draft `.mxl` |
 | `scripts/omr_mxl_model.py <file.mxl> -o score.json` | Convert an Audiveris MusicXML draft into `guitar-pro-pdf-score/1`; every repair is listed in `warnings` |
@@ -195,7 +195,13 @@ the `Tuning` property must never be removed, and the multi-track/transposition/l
    `Content/score.gpif` entry and repack the container (`toolkit/examples/piano_gp_example.mjs` is
    a small single-piano working demo). `postProcessPianoGpif` writes a `String`/`Fret` position on
    every note (from `Midi` + the staff tuning); Guitar Pro's MIDI engine derives pitch from that
-   position and plays nothing without it. Also read `references/notation-marks.md` for dynamics,
+   position and plays nothing without it. In a mixed file that also holds stringed TAB or
+   percussion tracks use `postProcessPianoTrackGpif(gpifXml, trackIndex, tunings)` instead:
+   `postProcessPianoGpif` rewrites every staff tuning and every note's String/Fret in the file and
+   would destroy the stringed tracks, while the track version changes only the target track's
+   staves/notes and empties that track's simile (`%`) bars. `applyGpRsePatch` takes one
+   `{piano, primaryChannel, secondaryChannel}` config per track. Also read
+   `references/notation-marks.md` for dynamics,
    accents, staccato, hairpins, 8va, fermatas, sustain pedal, tempo / clef / key / time changes
    (GPIF snippets + alphaTab API).
 2. Verify with `gp_verify out.gp` and `python -I toolkit/scripts/pdf_gp_audit.py out.gp score.json`
@@ -298,6 +304,7 @@ quantisations (bend middle offsets, grace-beat duration) are reported as warning
   mid-system key changes and every extractor warning require review; do not claim full-source
   fidelity merely because the generated file passes structural checks.
 - Non-stringed (piano / pitched) and multi-track scores are built with the alphaTab model +
-  `postProcessPianoGpif` + `applyGpRsePatch`, not with `gp_compile` (which is stringed-only).
+  `postProcessPianoGpif` (or `postProcessPianoTrackGpif` for the piano track of a mixed file) +
+  `applyGpRsePatch`, not with `gp_compile` (which is stringed-only).
   Playback in Guitar Pro cannot be verified locally, and non-program-0 tracks' MIDI sound block has
   not been playback-tested in GP 8.

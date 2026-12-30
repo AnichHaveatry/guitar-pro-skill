@@ -148,6 +148,9 @@ over from the source is listed in `SKILL.md` → Known limits.
   staff the same number of voices (pad with an empty rest voice, e.g. two voices everywhere).
 - `\tuning` in alphaTex lists strings **highest → lowest** using scientific pitch names (`E4 B3 G3
   D3 A2 E2`) even though the model stores `stringTuning.tunings` and GPIF `Pitches` low → high.
+- Percussion (drum-kit) tracks: `track.percussionArticulations`,
+  `M.InstrumentArticulation.create(...)`, `note.percussionArticulation`, `note.string = 1`, Neutral
+  clef and beam-direction stems — see `gpif-quirks.md` → alphaTab model / exporter notes.
 - `\title`, `\artist`, `\album` can be set directly on the score after import; track name and
   `playbackInfo.program` on the track; `masterBar.timeSignature*`, `keySignature`,
   `keySignatureType`, `tripletFeel`; `bar.simileMark`.

@@ -84,6 +84,17 @@ program 0, track name e.g. `Piano`. GP still stores every staff as if it had str
   (`Flats` for negative signatures, `Sharps` for 0/positive). alphaTab always writes
   `<Sharps>Sharps</Sharps>` whatever the key. `postProcessPianoGpif` now rewrites it to the GP form
   (flats for negative keys) so Guitar Pro spells the notes with flats like the source score.
+- **Mixed multi-track files (a piano track beside stringed TAB / percussion tracks)**: use
+  `postProcessPianoTrackGpif(gpifXml, trackIndex, tunings)` instead of `postProcessPianoGpif`. The
+  single-piano version rewrites EVERY staff tuning and every note's String/Fret in the file, which
+  destroys stringed tracks. The track version rewrites only the target track's `<Staff>` blocks,
+  finds that track's notes through its staff-slot offset in each MasterBar's `<Bars>` list, strips
+  alphaTab's own String/Fret from those notes (the exporter's `FingeringAssigner` writes its pairs
+  in the stringed branch) and recomputes GP-native String/Fret from `Midi` + the staff tuning;
+  `<Key>`/`TransposeAs` is rewritten globally (keys live on the MasterBar); the track's
+  `<SimileMark>` bars are reduced to `<Voices>-1 -1 -1 -1</Voices>` with orphan
+  Voice/Beat/Note elements removed. A simile bar still needs a rest beat on the alphaTab model
+  before export (all-rest voices are dropped — see alphaTab notes below).
 - **What cannot be checked locally**: actual playback in Guitar Pro. `gp_verify` only proves the
   structure/notes are consistent. Have the user open and play-test a piano file in Guitar Pro
   before investing in a long transcription (see `SKILL.md`, Workflow F step 3).
@@ -245,6 +256,29 @@ probe exports. A drum-kit track is one staff (`Staves/Staff` with the usual 6-ze
   covered by the round-trip event diff or the structural checks — verify them with the independent
   XML-level `pdf_gp_audit.py` (all model staves, tracks, transposition, lyrics, marks) or targeted
   assertions.
+- **All-rest voices are dropped by the exporter.** `Gp7Exporter` writes a voice whose every beat is
+  `isEmpty` as slot `-1` (`<Voices>-1 -1 -1 -1</Voices>`, GP's whole-bar-rest form); a bar left
+  with no non-empty voice loses its voice and beats entirely. A single whole-bar rest is fine
+  (`beat.isEmpty = true` → GP draws its own bar rest), but a written-out rest pattern (e.g. quarter
+  rest + half rest + quarter rest) must be ordinary rest beats with no notes and `isEmpty` false,
+  or the pattern disappears on export.
+- **Loader re-links ties by string, not by pitch.** `ScoreLoader` follows `<Tie destination>` back
+  through `Note.findTieOrigin` → `getNoteOnString`, so in a piano track (where every note also
+  carries a GP String/Fret) tied chord notes can pick the wrong origin/fret after reload. The GPIF
+  `<Tie origin="true" destination="false"/>` attributes the exporter writes are right — verify
+  ties on the GPIF text, not on the reloaded alphaTab model.
+- **Loader ignores GP's arpeggio duration.** It reads only the brush duration XProperty
+  (687935489), not 687931393/687931394, so a reloaded arpeggio beat shows `brushDuration = 0`.
+  The file is correct: assert the XProperties in the GPIF text.
+- **Building a percussion track with the alphaTab object model.** Articulations come from
+  `M.InstrumentArticulation.create(id, elementType, staffLine, outputMidi, noteHeadDefault, noteHeadHalf, noteHeadWhole)`
+  (e.g. `create(38, 'Snare', 3, 57508, 57507, 57506)`, `create(42, 'Charley', -1, 57513, 57513, 57513)`);
+  the exporter builds the `drumKit` `InstrumentSet` from the element names via `GpifSoundMapper`.
+  Assign `track.percussionArticulations = [...]`, `staff.isPercussion = true`,
+  `bar.clef = M.Clef.Neutral`; each note sets `note.percussionArticulation = index` (into that
+  array) and `note.string = 1` (unset exports as `NaN`). `beat.preferredBeamDirection` 0/1 makes
+  the exporter write `<TransposedPitchStemOrientation>Upward|Downward</...>` plus its
+  `<UserTransposedPitchStemOrientation>` twin (needed for two-voice drum bars).
 - alphaTab model API notes (`score.finish`, keySignature setter, `score.tempo`, non-stringed
   notes, `note.string` mapping, equal voice count) live in `techniques.md` → alphaTab model notes.
   What GP adds when it re-saves an alphaTab file is in `notation-marks.md`.

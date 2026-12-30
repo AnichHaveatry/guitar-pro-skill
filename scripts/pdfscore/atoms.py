@@ -285,11 +285,31 @@ def calibrate_bars(systems, atoms):
         staves = system.get("staves") or [system["top"], system["bot"]]
         top, bot, space = staves[0], staves[-1], system["space"]
         verticals = [a for a in atoms if a["op"] in ("B", "S", "s", "b") and a["nc"] == 0 and a["nl"] == 1
-                     and _width(a) < space * 0.16 and _height(a) >= space * 2.6
+                     and _width(a) < space * 0.16 and _height(a) >= space * 0.8
                      and a["ny"] >= top["top"] - space * 0.4 and a["xy"] <= bot["bot"] + space * 0.4]
-        heavy = [a for a in verticals if a.get("lw", 0) >= space * 0.5]
-        candidates = heavy if heavy else [a for a in verticals if _height(a) >= space * 8]
-        xs = sorted((a["nx"] + a["xx"]) / 2 for a in candidates)
+        # A barline spans the whole system. Some profiles draw it as stacked pieces (one per staff), so
+        # merge the verticals of one x column before testing coverage; tall note stems and beams cross
+        # only one staff plus the gap and never reach both the top line of the first staff and the
+        # bottom line of the last staff.
+        columns = []
+        for a in sorted(verticals, key=lambda a: a["nx"]):
+            if columns and a["nx"] - columns[-1][0]["nx"] <= space * 1.1:
+                columns[-1].append(a)
+            else:
+                columns.append([a])
+
+        def _spans_system(column):
+            seg = sorted((a["ny"], a["xy"]) for a in column)
+            lo, hi = seg[0]
+            for y0, y1 in seg[1:]:
+                if y0 > hi + space * 0.5:
+                    return False
+                hi = max(hi, y1)
+            return lo <= top["top"] + space * 0.6 and hi >= bot["bot"] - space * 0.6
+
+        candidates = [sum((a["nx"] + a["xx"]) / 2 for a in col) / len(col)
+                      for col in columns if _spans_system(col)]
+        xs = sorted(candidates)
         groups = []
         for x in xs:
             if groups and x - groups[-1][-1] <= space * 1.1:
@@ -297,8 +317,12 @@ def calibrate_bars(systems, atoms):
             else:
                 groups.append([x])
         boundaries = [sum(g) / len(g) for g in groups]
-        for edge in (top["x0"], top["x1"]):
-            if not any(abs(edge - x) <= space * 1.2 for x in boundaries):
+        # The right staff edge is not a bar when a final barline sits just inside it (courtesy key
+        # signatures continue the staff lines past the last barline); only insert a missing right
+        # boundary when the remaining stretch is wide enough to be a bar.
+        right_tol = max(space * 1.2, (top["x1"] - top["x0"]) * 0.12)
+        for edge, tol in ((top["x0"], space * 1.2), (top["x1"], right_tol)):
+            if not any(abs(edge - x) <= tol for x in boundaries):
                 boundaries.append(edge)
                 warnings.append(f"System {si + 1}: inserted missing bar boundary at x={edge:.1f}")
         boundaries = sorted(boundaries)

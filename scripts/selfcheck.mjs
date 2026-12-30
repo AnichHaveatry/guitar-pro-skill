@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readGpContainer } from './gp_lib.mjs';
+import { readGpContainer, postProcessPianoTrackGpif } from './gp_lib.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
@@ -155,6 +155,34 @@ step('PDF tempo note value / mid-bar tempo', () => {
     throw new Error(`mid-bar tempo position/value missing: ${automations[1]}`);
   }
   return `${verify}; ${audit}`;
+});
+
+step('postProcessPianoTrackGpif touches only its own track', () => {
+  const staff = (pitches, instrument, bits) => `<Staff><Properties><Property name="Tuning"><Pitches>${pitches}</Pitches><Flat/><Instrument>${instrument}</Instrument><Label><![CDATA[]]></Label><LabelVisible>true</LabelVisible></Property><Property name="PartialCapoStringFlags"><Bitset>${bits}</Bitset></Property><Property name="TuningFlat"><Enable/></Property></Properties></Staff>`;
+  const pitch = (step, oct) => `<Pitch><Step>${step}</Step><Accidental></Accidental><Octave>${oct}</Octave></Pitch>`;
+  const note = (id, midi, extra = '') => `<Note id="${id}"><Properties><Property name="ConcertPitch">${pitch('C', 4)}</Property>${extra}<Property name="Midi"><Number>${midi}</Number></Property><Property name="TransposedPitch">${pitch('C', 4)}</Property></Properties></Note>`;
+  const stray = '<Property name="String"><String>3</String></Property><Property name="Fret"><Fret>17</Fret></Property>';
+  const otherNote = note(402, 36, '<Property name="String"><String>4</String></Property><Property name="Fret"><Fret>7</Fret></Property>');
+  const otherStaff = staff('28 33 38 43', 'Bass', '0000');
+  const gpif = '<GPIF><MasterBars><MasterBar><Bars>100 101 102</Bars></MasterBar><MasterBar><Bars>103 104 105</Bars></MasterBar></MasterBars>'
+    + '<Tracks><Track id="0"><Staves>' + staff('40 45 50 55 59 64', 'Guitar', '000000') + staff('23 28 33 38 43', 'Bass', '00000') + '</Staves></Track>'
+    + '<Track id="1"><Staves>' + otherStaff + '</Staves></Track></Tracks>'
+    + '<Bars><Bar id="100"><Voices>200</Voices></Bar><Bar id="101"><Voices>201</Voices></Bar><Bar id="102"><Voices>202</Voices></Bar>'
+    + '<Bar id="103"><SimileMark>Simple</SimileMark><Voices>203</Voices></Bar><Bar id="104"><Voices>204</Voices></Bar><Bar id="105"><Voices>205</Voices></Bar></Bars>'
+    + '<Voices><Voice id="200"><Beats>300</Beats></Voice><Voice id="201"><Beats>301</Beats></Voice><Voice id="202"><Beats>302</Beats></Voice>'
+    + '<Voice id="203"><Beats>303</Beats></Voice><Voice id="204"><Beats>304</Beats></Voice><Voice id="205"><Beats>305</Beats></Voice></Voices>'
+    + '<Beats><Beat id="300"><Notes>400</Notes></Beat><Beat id="301"><Notes>401</Notes></Beat><Beat id="302"><Notes>402</Notes></Beat>'
+    + '<Beat id="303"><Notes>403</Notes></Beat><Beat id="304"></Beat><Beat id="305"><Notes>405</Notes></Beat></Beats>'
+    + '<Notes>' + note(400, 60, stray) + note(401, 36, stray) + otherNote + note(403, 62, stray) + note(405, 40, stray) + '</Notes></GPIF>';
+  const res = postProcessPianoTrackGpif(gpif, 0);
+  const x = res.gpifXml;
+  if (res.tuned !== 2 || res.notes !== 2 || res.simileBars !== 1) throw new Error(`tuned ${res.tuned}, notes ${res.notes}, simile ${res.simileBars}`);
+  const prop = (id, name, tag) => { const b = new RegExp(`<Note id="${id}">([\\s\\S]*?)</Note>`).exec(x); const m = [...b[1].matchAll(new RegExp(`<Property name="${name}"><${tag}>(-?\\d+)</${tag}></Property>`, 'g'))]; return m.map((k) => k[1]); };
+  if (prop(400, 'String', 'String').join() !== '4' || prop(400, 'Fret', 'Fret').join() !== '1') throw new Error(`treble note 400 got String ${prop(400, 'String', 'String')} Fret ${prop(400, 'Fret', 'Fret')}`);
+  if (prop(401, 'String', 'String').join() !== '2' || prop(401, 'Fret', 'Fret').join() !== '3') throw new Error(`bass note 401 got String ${prop(401, 'String', 'String')} Fret ${prop(401, 'Fret', 'Fret')}`);
+  if (!x.includes(otherNote) || !x.includes(otherStaff)) throw new Error('another track was modified');
+  if (/id="(403|303|203)"/.test(x) || !x.includes('<Bar id="103"><SimileMark>Simple</SimileMark><Voices>-1 -1 -1 -1</Voices></Bar>')) throw new Error('simile bar not emptied');
+  return `tuned ${res.tuned} staves, ${res.notes} notes re-positioned, 1 simile bar emptied`;
 });
 
 fs.rmSync(tmp, { recursive: true, force: true });

@@ -173,6 +173,23 @@ def apply_midbar_clef_policy(bars, warnings):
                             f"vs {cost(start if chosen == other else other)[0]})")
 
 
+def _stem_system_index(systems, stem, head_cy):
+    """System that owns a stem: the one whose staff span the stem overlaps most; gap-only stems
+    fall to the nearest span."""
+    lo = min(stem["y0"], stem["y1"], head_cy)
+    hi = max(stem["y0"], stem["y1"], head_cy)
+    best, best_score = 0, None
+    for idx, system in enumerate(systems):
+        staves = _system_staves(system)[1]
+        top, bot = staves[0]["top"], staves[-1]["bot"]
+        overlap = max(0.0, min(hi, bot) - max(lo, top))
+        gap = max(0.0, top - hi, lo - bot)
+        score = (overlap, -gap)
+        if best_score is None or score > best_score:
+            best, best_score = idx, score
+    return best
+
+
 def _in_system_y(page_systems, index, y, space):
     system = page_systems[index]
     prev = page_systems[index - 1] if index else None
@@ -307,10 +324,14 @@ def extract_page_events(page, rulebook, warnings):
             for stem in stems.values():
                 if not (record["x0"] < stem["x"] < record["x1"]) or not stem["heads"]:
                     continue
-                if not _in_system_y(systems, si, stem["y0"], space) or not _in_system_y(systems, si, stem["y1"], space):
-                    continue
                 staff_heads = [heads[h] for h in stem["heads"]]
-                st = _staff_for_y(system, sum(h["cy"] for h in staff_heads) / len(staff_heads))
+                avg_cy = sum(h["cy"] for h in staff_heads) / len(staff_heads)
+                # Long ledger-line notes can sit past the mid-gap between two systems (a bass octave
+                # far below the staff, a high run above the next staff); the system whose staff span
+                # the stem overlaps owns it.
+                if _stem_system_index(systems, stem, avg_cy) != si:
+                    continue
+                st = _staff_for_y(system, avg_cy)
                 beam_count = len(stem["beams"])
                 if beam_count:
                     dur = {1: "eighth", 2: "16th", 3: "32nd", 4: "64th"}.get(beam_count)
