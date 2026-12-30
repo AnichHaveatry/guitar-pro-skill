@@ -30,7 +30,9 @@ Create the job copy of the toolkit once (`python -I <skill>/scripts/job_copy.py 
 `<job>/toolkit/`) and run everything from `<job>`: the commands below are relative to `<job>`.
 Keep generated data in the job directory; do not paste full atom/model JSON into the conversation.
 Editing rules for the job copy and its wrap-up change note are in `SKILL.md` ("Work on a job copy
-of the toolkit").
+of the toolkit"). The final `.gp` is written next to the source PDF and named after it
+(`<source-stem>.gp`; `SKILL.md` → "Where the generated score goes") — `out.gp` below stands for
+that path, and drafts/previews stay in the job directory.
 
 ```powershell
 # 1. Classify the source and calibrate staves, systems and bar boundaries.
@@ -285,14 +287,17 @@ staff lines (`row = round((cy - top) / space)`, string = row + 1 from the top li
 detection in a job-side pass over the same atoms that produced the notes (one mark record per
 mark in PDF coordinates with page and band) and attach marks to beats in a second pass; verify
 one rendered crop per mark type before trusting a signature and widen the whole class when a
-glyph variant is missed instead of editing bars.
+glyph variant is missed instead of editing bars. Every printed column is its own note: a
+digit-less stem column (same x as a tied companion, no digit) is a **tie continuation**
+(`inherited`), never extra time to merge into the previous note.
 
 - **P.M.**: glyphs `P . M .` below the staff. A dashed line from the label spans right (often
   ending in a tick): mute every attacked beat from the label to the line end; a label without a
   line mutes the beat above it. Some pages print one P.M. per note. The dots share the P's
   baseline (`BOTY`), which can sit ~3 pt lower than the P's own bottom — a tight tolerance drops
   every label. The `P` of the band above leaks into the next band's "above staff" zone unless it is
-  rejected by the following `. M` on the same baseline.
+  rejected by the following `. M` on the same baseline. A P.M. line can run the width of the whole
+  system (~800 pt at band-score engraving width): do not cap line length at a few hundred points.
 - **let ring**: italic letters + dashed line with an end tick; the text can sit inside the staff
   just above the bottom line. Applies to every note between text start and line end.
 - **Vibrato**: runs of small wave glyphs above the staff; the run's left end marks the note.
@@ -305,27 +310,109 @@ glyph variant is missed instead of editing bars.
   line; strokes can be 2.5–3 spaces wide and nearly flat). A wedge running off the last note past
   the barline is a slide out. `sl.` letter outlines and digit outlines can collide, so confirm a
   slide label by the arc or stroke next to it.
-- **Ties**: parenthesised fret numbers are tie destinations. They chain over repeated chords and
-  hold over other notes (a pedal note tied across palm-muted X repeats); the first note of a chain
-  can be printed with parentheses and no earlier origin — keep it plain and let the next
-  parenthesised repeat tie from it. Resolve each parenthesised note by row to the note on that
-  string and link to the most recent note on the same string and fret.
-- **Bends**: an up arrow (thin slanted stroke, filled triangular head at the top) with a text
-  label (`full`, or small digits with a slash for fractions: `½`, `1½`, …), optionally a release
-  stroke whose head lands at the bottom on a parenthesised tie destination. Long bends carry the
-  label near the head. On a chord the arrow's bottom end picks the string (row whose line is
-  nearest `arrow.y1 + half a digit height`). Digit-less stems under the arrow span are the bend's
-  time positions, not re-attacks: merge them into the origin note's duration, keep the
-  parenthesised release note as a tie destination and put bend + release on the origin. A release
-  arrow's top-head test false-positives on the up arrow's head — pair an up arrow with the release
-  arrow that starts at its `x1`. A pull-off letter after a bend is an ordinary P whose origin is
-  the bend note.
-- **Attachment order**: bends/merge first (merged stems stay as ghosts that map to their owner
-  beat), then P.M. / let ring / vibrato / H-P / slides / ties / slurs resolve coordinates against
-  all position beats; export drops the ghosts. Unlabelled arcs: same string+fret on both ends is a
+  - **Steep slide-in / slide-out strokes**: short steep line glyphs beside a digit (roughly
+    5–12 pt wide, 4.5–11 pt tall; a plain stroke, no curves) are slide marks, not slurs. The
+    sign of `(x1 − x0) * (y1 − y0)` gives the direction: same sign → slide **out** (falling
+    right = `OutDown`, rising right = `OutUp`); opposite sign → slide **in** (`/` rising into the
+    note from below = `IntoFromBelow`, `\` falling into the note from above = `IntoFromAbove`).
+    These strokes carry no `sl.` label.
+  - **Legato slide chains**: when an arc joins consecutive notes of the same string and `sl.` is
+    printed once (e.g. on the middle note of 7–9–7 with arcs joining all three), every move of
+    the chain is a legato slide: each note gets `slideOut: "legato"` (links `slideTarget` to the
+    next note on the same string) and a note entered by a slide-in stroke also gets `slideIn`.
+    Promote a single note with a slide-in stroke and no slide-out stroke to a legato slide
+    destination from the previous note on that string; do not leave it as a chord slide-out.
+  - **Cross-system legato slides**: a slide stroke/arc running off the right end of a system is a
+    legato slide into the first note on the same string at the next system/page, not a slide
+    out. Resolve it against the next line's first note column before falling back to a tie/slur.
+- **Ties vs ghost notes (parentheses)**:
+  - A parenthesised fret number is a **tie destination only when it has a tie origin**: an arc
+    into it, or the bend/release tie chain built from its bend arrows. A parenthesised note with
+    no earlier tied origin on the same string and fret is a **ghost note** (`ghost: true` →
+    `<AntiAccent>normal</AntiAccent>`): a first occurrence printed as `(12)` with no arc and no
+    earlier `12` is a ghost, not a tie, and is not linked to any later repeat. Resolve parentheses
+    after arcs and bends: tie origin exists → tie destination; otherwise → ghost.
+  - Real ties chain over repeated chords and hold over other notes (a pedal note tied across
+    palm-muted X repeats). Link each tied note by row to the most recent note on the same string
+    and fret. Keep every tied column as its own note with a tie: never merge consecutive tied
+    columns (e.g. three tied 16ths under a bend) into one dotted longer note.
+  - In a **bend chain** the parenthesised column is GP's display of the tied continuation (e.g.
+    the release destination), not a ghost — see Bends.
+- **Bends** (GP has seven bend note variants — Bend, Release, Bend/Release, Hold, Prebend,
+  Prebend/Bend, Prebend/Release — with shapes and the GPIF encodings in `gpif-quirks.md` →
+  "Technique encodings"):
+  - An up arrow (thin slanted stroke, filled triangular head at the top) with a text label
+    (`full`, or small digits with a slash for fractions: `½`, `1½`, …) starts at the origin
+    column; a release arrow starts at the up arrow's `x1`, heads down, and its head lands at a
+    later column. Long bends carry the label near the head. On a chord the arrow's bottom end
+    picks the string: the row whose line is nearest `arrow.y1 + half a digit height` (string
+    number = that row + 1 from the top line).
+  - Columns: **origin** = the note at the up arrow's `x0`; **peak column** = the note nearest the
+    up arrow's `x1`; **release-end column** = the note nearest the release arrow's `x1`. Each is
+    matched on the same string and same fret as the origin (the same `string` + `fret` lookup
+    used for tie companions). Columns between origin and peak are tied continuations (digit-less
+    inherited stems), joined by ties from origin through the peak column.
+  - Which variant:
+    - Origin only, no later column with the same string + fret: single-note `Bend` on the origin
+      (a single note whose arrow rises and falls inside its own width is `BendRelease`).
+    - Up arrow, no release arrow: `Bend` on the origin and `Hold` at the peak value on the peak
+      column (an up-only bend over a tied continuation). Intermediate tied columns carry no bend
+      type of their own and stay inside the bend's scope.
+    - Up arrow + release arrow: `Bend` on the origin, `Release` at the peak value on the peak
+      column (where the fall starts), and `Hold` at value 0 on the release-end column when that
+      column is a tied continuation (an inherited digit-less stem or a parenthesised
+      continuation). Without the release-end `Hold` the release would run on past its column;
+      without the peak column's own type the origin's `Bend` would swallow the whole chain. A
+      tied continuation with no bend type of its own is always drawn as part of the previous
+      bend's curve.
+  - Parentheses inside a bend chain mark the tied continuation column (e.g. the parenthesised
+    peak/release column), not a ghost; a parenthesised note elsewhere with no tie origin is a
+    ghost.
+  - A release arrow's top-head test false-positives on the up arrow's head — pair an up arrow
+    with the release arrow that starts at its `x1`. A pull-off letter after a bend is an ordinary
+    P whose origin is the bend's release-end (last tied) note.
+- **Brush / strum arrow**: a vertical stroke with a small filled triangular head (stroke W ≤ 0.8
+  pt, H 14–40 pt, plus a filled head glyph). A head at the top (arrow pointing up) is the
+  low-to-high roll: beat-level `brush` down (`ArpeggioDown`, GPIF `<Arpeggio>Down</Arpeggio>` +
+  arpeggio XProperties); head at the bottom is the high-to-low roll (`ArpeggioUp`). Attach it to
+  the first note column at or after the stroke's x. A bare word `Arpeggio` printed on a chord is
+  free text, not a brush — require the stroke + head.
+- **TAB staccato**: a small filled dot above the top line, alone in the space over the string row
+  (about 2.0–2.5 × 1.8–2.3 pt, centre 2.5–6 pt above the top line), x matching a column →
+  `staccato: true` on that beat. Do not confuse it with digit-counter labels (part of the digit
+  glyphs), the period of `sl.`, P.M. dots (below the staff, on the P baseline) or augmentation
+  dots (right of a digit).
+- **Dead notes (X) on the top string row**: an X glyph on row 0 extends above the top line
+  (`ny > top − 6`, `xy < bot + 6`) — keep the X as a dead note; a digit-less stem column has no
+  X glyph and is a tie continuation instead.
+- **Attachment order**: ties/arcs and bends first (bend chains create ties, and a parenthesised
+  column becomes a tie destination only when a tie origin exists — otherwise it is a ghost
+  note), then P.M. / let ring / vibrato / H-P / slides / slurs / staccato / brush resolve
+  coordinates against all position beats. Unlabelled arcs: same string+fret on both ends is a
   tie, otherwise a slur chain (`beat.isLegatoOrigin`) over the beats in between. An arc ending at
   the right system edge is the outgoing half handled by the next page's left-edge arc; an arc into
   a grace beat is a slur on the previous beat.
+
+Other marks on fontless band pages:
+
+- **Sections / rehearsal letters**: a rounded rectangle around the top of the lead (vocal) staff
+  at a bar start, holding letter glyphs (`A`–`F`) and an optional following digit (`A2`, `C3`).
+  It sets `MasterBar.section` on the bar whose start the box sits at: `marker` = letter + suffix
+  (`A`, `A2` …), `text` empty. Detect the rounded-rect stroke as one mark per page and map each
+  box's x to the nearest barline.
+- **Drum-staff ties**: on the percussion staff a tie is an arc above the staff joining two notes
+  of the same articulation (e.g. hi-hat pairs; a curve element with 2 curve subpaths). Resolve
+  both arc ends to beats (origin beat x ≈ arc start x − 1 staff space, destination x ≈ arc end
+  x − 0.37 staff space, tolerance ±0.08 space), match the same articulation/notehead, set
+  `tieOut` on the origin and `tieIn` on the destination, and carry pending ties across
+  systems/pages. These are ties, not slurs. Verify by reload: `note.tieOrigin` and
+  `origin.tieDestination`.
+- **Grace notes (piano staves)**: a small note before its principal beat; the little slash through
+  the grace's stem/flag is the timing mark — slashed = before-beat grace (`BeforeBeat`), no slash
+  = on-beat grace (`OnBeat`). It is not slash notation: set only the grace type and write no
+  `<Slashed/>` (`notation-marks.md`, Grace notes).
+- **Ottava on the lower staff**: an 8va line may sit over the bass staff of a piano grand staff;
+  read each staff's own bracket and put the ottava on that staff's beats only.
 
 ### Gate 2 — close the model before building
 

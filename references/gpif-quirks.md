@@ -275,14 +275,41 @@ probe exports. A drum-kit track is one staff (`Staves/Staff` with the usual 6-ze
 - **Setting techniques on the exporter's model directly** (TAB / mixed tracks built without IR):
   `note.isTieDestination = true` (finish links the origin to the previous note on the same string),
   `note.isHammerPullOrigin = true` (destination = next note on the same string; the flag is cleared
-  when there is none), `note.slideOutType = M.SlideOutType.Legato | OutUp` (Legato links
-  `slideTarget` to the next note on the same string; OutUp → `Slide` Flags 8), `note.vibrato =
-  M.VibratoType.Slight`, `note.isPalmMute`, `note.isLetRing`, bends via `addBendPoint` (see
-  "Technique encodings" above) and `beat.isLegatoOrigin = true` for a slur chain (the exporter
-  writes `<Legato origin="true" destination="false"/>`; the destination side comes from the
-  previous beat, so consecutive beats give origin → both → destination). In the GPIF text
-  HopoOrigin / HopoDestination / PalmMuted / Bended / Slide are `Property` elements, LetRing and
-  Vibrato are plain elements, ties are `<Tie origin="true" destination="false"/>`.
+  when there is none), `note.slideOutType = M.SlideOutType.Legato | OutDown | OutUp` (Legato links
+  `slideTarget` to the next note on the same string → `Slide` Flags 2; OutDown → 4; OutUp → 8),
+  `note.slideInType = M.SlideInType.IntoFromBelow | IntoFromAbove` (→ Flags 16 / 32; a note can
+  carry an in part and an out part together — Flags add up, e.g. 18 = in-below + legato out),
+  `note.vibrato = M.VibratoType.Slight`, `note.isPalmMute`, `note.isLetRing`, `note.isGhost = true`
+  (`<AntiAccent>normal</AntiAccent>`), `note.isStaccato = true` (`<Accent>1</Accent>`, adds to the
+  accent bits), bends via `addBendPoint` (see "Technique encodings" below) and
+  `beat.isLegatoOrigin = true` for a slur chain (the exporter writes
+  `<Legato origin="true" destination="false"/>`; the destination side comes from the previous
+  beat, so consecutive beats give origin → both → destination). Beat-level:
+  `beat.brushType = M.BrushType.ArpeggioDown | ArpeggioUp` (enum `ArpeggioUp = 3` = high-to-low
+  roll, `ArpeggioDown = 4` = low-to-high roll; the printed upward-pointing arrow is the low-to-high
+  roll → `ArpeggioDown`) with `beat.brushDuration` (alphaTab 960/quarter; the exporter writes the
+  duration under the brush XProperty 687935489, so an arpeggio beat needs `postProcessGpif` to move
+  it to GP's arpeggio ids and halve it — `techniques.md` → Arpeggio direction and duration scale),
+  `beat.ottava = M.Ottavia._8va` (the default is `M.Ottavia.Regular = 2`, not 0 — compare against
+  the enum, not truthiness) and `beat.graceType = M.GraceType.BeforeBeat` on the grace beat itself
+  (`notation-marks.md`, Grace notes). **Percussion ties** need both ends set: on a drum note
+  `note.isTieDestination = true` alone does not link the origin — set
+  `origin.tieDestination = note; note.tieOrigin = origin; note.isTieDestination = true`; the
+  exporter then writes the `<Tie origin/destination>` pair and a reload gives `note.tieOrigin`
+  and `origin.tieDestination`. In the GPIF text HopoOrigin / HopoDestination / PalmMuted / Bended /
+  Slide are `Property` elements, LetRing, Vibrato and AntiAccent are plain elements, ties are
+  `<Tie origin="true" destination="false"/>`, and grace timing is
+  `<GraceNotes>BeforeBeat|OnBeat</GraceNotes>` on the grace beat.
+- **Loader facts used by verification** (alphaTab 1.9.0 `ScoreLoader`): a slide-in mark reloads as
+  `note.slideInType` (`IntoFromBelow = 1`, `IntoFromAbove = 2`) with `slideOrigin = null`, while a
+  legato slide destination has a truthy `slideOrigin` (`slideOutType = Legato = 2` on the origin;
+  `OutUp = 3`, `OutDown = 4`); `beat.brushType` reloads as `ArpeggioDown = 4` / `ArpeggioUp = 3`;
+  `beat.ottava` reloads as `M.Ottavia._8va = 1` (default `Regular = 2`); a grace beat is listed
+  **before** its principal beat in `voice.beats` and reloads as `graceType` (`OnBeat = 1`,
+  `BeforeBeat = 2`); a reloaded bend note exposes `bendType`, `isContinuedBend`, `hasBend` and
+  `bendPoints` (offset 0–60, value in quarter tones); ghost, staccato, palm mute, let ring, vibrato
+  and hammer/pull flags reload as `isGhost`, `isStaccato`, `isPalmMute`, `isLetRing`, `vibrato`,
+  `isHammerPullOrigin` / `isHammerPullDestination`.
 - **Track names.** `track.name` → `<Name>`, `track.shortName` → `<ShortName>` (both CDATA). GP
   prints the full name on the first system and the short name on later systems (alphaTab previews
   the short name beside later systems). Instrument sets also write `<Name>` elements, so anchor
@@ -305,21 +332,43 @@ probe exports. A drum-kit track is one staff (`Staves/Staff` with the usual 6-ze
 
 ## Technique encodings that round-trip exactly (alphaTab 1.9.0 ↔ GP 8)
 
-- **Bend shapes** (GP units: 25 = quarter tone, 50 = half tone, 100 = whole tone; offsets in %):
-  - full-tone bend: `{"origin":0,"originOffset":0,"middle":50,"middleOffset1":12,"middleOffset2":12,"destination":100,"destinationOffset":25}`
-  - half-tone bend: `{"origin":0,"originOffset":0,"middle":25,"middleOffset1":12,"middleOffset2":12,"destination":50,"destinationOffset":25}`
-  - full-tone bend + release: `{"origin":0,"originOffset":0,"middle":100,"middleOffset1":17,"middleOffset2":34,"destination":0,"destinationOffset":50}`
-  - half-tone bend + release: `{"origin":0,"originOffset":0,"middle":50,"middleOffset1":17,"middleOffset2":34,"destination":0,"destinationOffset":50}`
-  - Only the bend offsets quantise (middle offsets 12 → 12.5 %): harmless, reported as warnings.
-    Other shapes (e.g. `destinationOffset 40/60` combined with certain middle points, pre-bend
-    origins) are silently normalised — stick to the canonical shapes above.
-  - Building the shapes from the alphaTab model: `note.addBendPoint(new M.BendPoint(offset, value))`
-    (sets `bendType = Custom`; offset 0–60, value in quarter tones; `peak = GP value / 25`, so
-    half 2, full 4, 1½ tones 6). Up-only: 3 points `(0, 0) (7.2, peak/2) (15, peak)` —
-    `Note.finish()` collapses Custom to `[origin, destination]`, so the GPIF middle becomes the
-    midpoint (offset 12.5 %, value peak/2). Bend + release: 4 points
-    `(0, 0) (10.2, peak) (20.4, peak) (30, 0)` — equal middles with destination < origin stay 4
-    points (`BendRelease`: GPIF offsets 17/34/50, middle = peak, destination 0 @ 50).
+- **Bend types, scope and shapes** (GP units: 25 = quarter tone, 50 = half tone, 100 = whole tone;
+  `(value@offset)` with offset in %). alphaTab `BendType`: `None=0, Custom=1, Bend=2, Release=3,
+  BendRelease=4, Hold=5, Prebend=6, PrebendBend=7, PrebendRelease=8`; GP's bend palette names the
+  same variants Bend, Release, Bend/Release, Hold, Prebend, Prebend/Bend, Prebend/Release.
+  - **Scope rule — a tied continuation belongs to the previous bend.** `Note.finish()` sets
+    `isContinuedBend = isTieDestination && tieOrigin.hasBend`, and a tied note with no bend type of
+    its own is drawn as a continuation of the previous bend's curve: that bend's rise, hold or
+    release stretches over the whole tied chain. To end a shape at a column, give that column its
+    own bend points: a `Hold` at the peak stops a rise, a `Release` starts the fall, a `Hold` at 0
+    closes the chain.
+  - `Note.finish()` derives `bendType` from the points:
+    - 2 points `(0, o) (30, d)`: `d > o` → `PrebendBend` when `o > 0 && !isContinuedBend`, else
+      `Bend`; `d < o` → `Release` when `isContinuedBend`, else `PrebendRelease`; `d == o` →
+      `Prebend` when `o > 0 && !isContinuedBend`, else `Hold`.
+    - 3–4 points with a middle peak (`mid > destination`): `BendRelease`; otherwise `Bend` /
+      `PrebendBend` / `Release` / `PrebendRelease` by origin, destination and `isContinuedBend`.
+    - A plain rise collapses to `[origin, destination]`, so a 3-point rise exports its GPIF middle
+      at the midpoint.
+  - Canonical shapes (`note.addBendPoint(new M.BendPoint(offset, value))`, offset 0–60, value in
+    quarter tones; `peak = GP value / 25`, so half tone 2, full tone 4, 1½ tones 6). GPIF values
+    are what `Gp7Exporter` writes after `score.finish()` and reloads as the same type:
+
+    | GP variant | alphaTab points | GPIF `<Bended>` | Notes |
+    | --- | --- | --- | --- |
+    | Bend (single-note rise) | `(0,0) (7.2, peak/2) (15, peak)` | origin `0@0`, middle `peak/2@12.5`, destination `peak@25` | collapses to 2 points; reloads `Bend` |
+    | Hold at peak (tied continuation) | `(0,peak) (30,peak)` | origin `peak@0`, middle `peak@25`, destination `peak@50` | reloads `Hold`; put it on the tied column where the rise ends |
+    | Release (tied continuation) | `(0,peak) (30,0)` | origin `peak@0`, middle `peak/2@25`, destination `0@50` | reloads `Release`; put it on the column where the fall starts |
+    | Hold at 0 (closes a chain) | `(0,0) (30,0)` | origin `0@0`, middle `0@25`, destination `0@50` | reloads `Hold` (alphaTab); GP 8's display of a zero-value Hold is not exercised here |
+    | BendRelease (single note, no tie) | `(0,0) (10.2,peak) (20.4,peak) (30,0)` | origin `0@0`, middle1 `peak@17`, middle2 `peak@34`, destination `0@50` | 4 points stay 4 points; reloads `BendRelease` |
+    | Prebend / PrebendBend / PrebendRelease (standalone) | `(0,p) (30,p)` / `(0,p) (30,d>p)` / `(0,p) (30,0)` | from the 2-point rule above | not exercised in GP here |
+  - **Tied chains keep every column.** A bend over a tied chain is written as separate tied notes,
+    with bend points on the columns where the shape changes: an up-only bend over a tied
+    continuation = `Bend` on the origin + `Hold` at peak on the next tied note (without that Hold
+    the Bend would stretch to the chain end); an up-then-release bend with a trailing held column
+    (the release destination, printed in parentheses) = `Bend` on the origin + `Release` on the
+    next tied note + `Hold` at 0 on the closing tied note. Never merge the tied columns into one
+    longer note.
 - **Hammer-on / pull-off** (`hopo`): mark the origin note `"start"`, middle notes of a chain
   `"both"`, the final destination `"stop"`. (GPIF writes `HopoOrigin` on origins and
   `HopoDestination` on destinations; alphaTab emits `{h}` only on `start`/`both`.)

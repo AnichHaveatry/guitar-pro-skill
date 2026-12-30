@@ -44,6 +44,15 @@ script table lists files relative to the skill root (`scripts/…`).
   get this reminder at wrap-up, so the skill keeps improving instead of repeating the same
   exploration.
 
+## Where the generated score goes
+
+Write the accepted `.gp` next to its source file (same directory) and name it after the source
+file with the `.gp` extension (`<source-stem>.gp`; keep the source name's casing, spacing and
+punctuation). The source filename is the default deliverable name — do not rename it after the
+score's title unless the user asks. Draft builds, models and previews stay in the job directory
+(`out/`, `work/`); copy only the verified final file beside the source, and leave other files
+already there untouched.
+
 ## Two different jobs — do not mix them up
 
 - **Transcribe / convert a score faithfully** (转写、还原、转成 .gp): reproduce the source as it is —
@@ -90,9 +99,9 @@ file is done. `PASS` means the re-parsed `.gp` matches the intended IR event-by-
 | `references/techniques.md` | adding a technique to an IR beat/note, or looking up an IR ↔ alphaTex ↔ GPIF mapping, the arpeggio duration scale, or alphaTab model notes |
 | `references/fretboard-fingering.md` | placing notes on strings/frets — clef/octave traps, fingering shapes, chord grips, fret limits |
 | `references/arranging-rules.md` | arranging a score for guitar (Workflow E): default no added flourishes, octave policy, instrument/style choice, playability limits, piano-to-guitar recipe |
-| `references/gpif-quirks.md` | GPIF / exporter-level facts: piano & multi-track tracks / RSE playback, transposition & lyrics GPIF, drum-kit tracks, GP8 container entries & BinaryStylesheet, canonical bend shapes, tempo-text order, preview rendering |
-| `references/notation-marks.md` | GPIF XML + alphaTab API for expressive marks: dynamics, accents, hairpins, 8va, fermatas, pedals, tempo value scale, clef/key/time changes, what GP adds on re-save |
-| `references/pdf-transcription.md` | PDF/image transcription workflow: source routing, gates, faithful-reading rules (pedals, dynamics, arpeggios, credits), rule evolution |
+| `references/gpif-quirks.md` | GPIF / exporter-level facts: piano & multi-track tracks / RSE playback, transposition & lyrics GPIF, drum-kit tracks, GP8 container entries & BinaryStylesheet, bend types / scope / canonical shapes, alphaTab model & loader facts, tempo-text order, preview rendering |
+| `references/notation-marks.md` | GPIF XML + alphaTab API for expressive marks: dynamics, accents, grace notes, hairpins, 8va, fermatas, pedals, tempo value scale, clef/key/time changes, sections, what GP adds on re-save |
+| `references/pdf-transcription.md` | PDF/image transcription workflow: source routing, gates, faithful-reading rules (pedals, dynamics, arpeggios, credits), TAB technique marks on fontless pages (bends, slides, ghost notes, brush, staccato, sections, drum ties), rule evolution |
 | `references/pdf-model-schema.md` | editing `guitar-pro-pdf-score/1` or adding a field/mark to the PDF builder — the model field contract |
 | `references/pdf-subagents.md` | delegating multi-page review or independent glyph investigations with file contracts |
 

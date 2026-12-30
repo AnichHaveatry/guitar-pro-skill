@@ -16,6 +16,7 @@ guitar tracks.
 | Dynamic `p…fff`, `fp` | `<Beat><Dynamic>P</Dynamic>` | `beat.dynamics = M.DynamicValue.P` (default `MF`) |
 | Accent (normal / heavy / tenuto) | `<Note><Accent>` bit 8 / 4 / 16 | `note.accentuated = M.AccentuationType.Normal/Heavy/Tenuto` |
 | Staccato | `<Note><Accent>` bit 1 (adds to accent bits) | `note.isStaccato = true` |
+| Grace note | `<Beat><GraceNotes>OnBeat\|BeforeBeat</GraceNotes>` on the grace beat | `beat.graceType = M.GraceType.OnBeat \| BeforeBeat` (`OnBeat=1, BeforeBeat=2`) |
 | Hairpin (cresc / decresc) | `<Beat><Hairpin>Crescendo|Decrescendo</Hairpin>` on every beat of the span | `beat.crescendo = M.CrescendoType.Crescendo/Decrescendo` |
 | 8va / 8vb / 15ma / 15mb line | `<Beat><Ottavia>8va|8vb|15ma|15mb</Ottavia>` on every beat of the span | `beat.ottava = M.Ottavia._8va` (`_15ma=0,_8va=1,Regular=2,_8vb=3,_15mb=4`) |
 | Octave clef (“8” on the clef) | `<Bar><Clef>G2</Clef><Ottavia>8va</Ottavia></Bar>` | `bar.clefOttava = M.Ottavia._8va` |
@@ -77,6 +78,24 @@ parses it back the same way.
 **Staccato vs augmentation dot are different glyphs**: in printed scores the augmentation dot is
 to the **right** of the notehead, the staccato dot is **above or below** the notehead. Do not
 confuse them when transcribing (see `pdf-transcription.md` for the geometric classification).
+
+## Grace notes
+
+```xml
+<Beat id="12"><GraceNotes>BeforeBeat</GraceNotes><Dynamic>MF</Dynamic><Rhythm ref="0" /><Notes>3</Notes>…</Beat>
+```
+
+- A grace note is its own zero-tick beat immediately before its principal beat; `<GraceNotes>`
+  on that beat names the timing: `OnBeat` (alphaTab `M.GraceType.OnBeat = 1`) or `BeforeBeat`
+  (`BeforeBeat = 2`). The exporter writes the element only on grace beats; set `graceType`
+  explicitly on every grace beat. A reload lists the grace beat **before** its principal beat in
+  `voice.beats`, with `beat.graceType` set.
+- **The printed slash is the timing mark, not slash notation.** A small slash through the grace
+  note's stem/flag in the source score means a before-the-beat grace → `BeforeBeat`; a grace with
+  no slash is an on-beat grace → `OnBeat`. There is no `<Slashed/>` GPIF element and none is to
+  be written: set only the grace type.
+- A grace beat consumes no ticks in the bar and can carry the usual beat marks (ottava,
+  dynamics) like any other beat.
 
 ## Hairpins (crescendo / decrescendo)
 
