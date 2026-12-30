@@ -162,7 +162,8 @@ defined in `fretboard-fingering.md`; the recipe below extends them for a whole s
 
 1. Rewrite the IR bars.
 2. `gp_compile` must report `PASS` (this also proves midi/string/fret consistency and bar lengths).
-3. `gp_verify --render preview.svg` — inspect the preview; check string jumps, chord shapes, frets
+3. Render and read the pages: `node toolkit/scripts/gp_render.mjs out.gp -o preview --dpi 150` (or
+   `gp_verify --render preview.svg` for a quick single SVG) — check string jumps, chord shapes, frets
    above the preview threshold (`fretboard-fingering.md` → Checking a fingering), and accidental
    (out-of-scale) notes.
 4. Summarize for the user what was simplified or transposed (global octave shift and local

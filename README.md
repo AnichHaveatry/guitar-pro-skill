@@ -32,6 +32,9 @@ node toolkit\scripts\gp_compile.mjs example.ir.json -o out.gp
 # verify and render an SVG preview
 node toolkit\scripts\gp_verify.mjs out.gp --expect example.ir.json --render out.svg
 
+# render GP-like pages (PNG/SVG/PDF); options and known differences: references/gp-render.md
+node toolkit\scripts\gp_render.mjs out.gp -o preview --dpi 150
+
 # supported PDF: probe, extract, build, independently audit
 python -I toolkit\scripts\pdf_transcribe.py probe score.pdf --out work\probe
 python -I toolkit\scripts\pdf_transcribe.py extract score.pdf --out work\transcription --tempo 120
@@ -51,7 +54,7 @@ notation marks, PDF model/subagent/workflow docs), `examples/`, `evals/` (task a
 
 - `.gp` is a zip; the score lives in `Content/score.gpif`. The toolkit reads it into a JSON IR, and edits go through that IR — binaries are never edited by hand.
 - Compilation turns the IR into alphaTex, builds a score with [alphaTab](https://github.com/CoderLine/alphaTab) 1.9.0 and exports it with `Gp7Exporter`. Post-processing patches known exporter issues (artificial-harmonic octave, arpeggio/brush XProperty ids and scale, empty/simile bars, MIDI program, fret count, tuning tag, tempo-text order).
-- `gp_verify` re-parses the output, checks structural invariants, diffs every event against the expected IR and can render a headless SVG preview; `gp_render_pages.mjs` renders full pages.
+- `gp_verify` re-parses the output, checks structural invariants, diffs every event against the expected IR and can render a headless SVG preview; `gp_render.mjs` renders the full score to GP-like A4 pages (PNG/SVG/PDF, alphaTab + resvg; see `references/gp-render.md`).
 - Non-stringed (piano) tracks are built with the alphaTab object model and finished with `postProcessPianoGpif` **and** `applyGpRsePatch` (see `examples/piano_gp_example.mjs`): the staff `Tuning` properties stay in the GPIF (guitar tuning on the treble staff, 5-string bass on the bass staff), every note carries a `String`/`Fret` position consistent with `Midi` (absent → MIDI mode is silent), and GP's native Acoustic Piano RSE blocks make RSE playback work. Removing the tuning breaks playback in Guitar Pro (all-C tuning).
 - Drum-kit tracks are outside the IR: patch `Content/score.gpif` text in place and verify through the alphaTab model (`SKILL.md` Workflow G, `references/gpif-quirks.md`).
 

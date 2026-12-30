@@ -91,7 +91,7 @@ user-reviewed GP8 re-save of the transcribed score.
 
 ## 3. Verification against the source
 
-- Render with `gp_verify --render` / `gp_render_pages.mjs` and compare bar counts, note columns
+- Render with `gp_render.mjs` (GP-like pages) or `gp_verify --render` (single SVG) and compare bar counts, note columns
   and technique letters against the strip; the review checklist that matters: per-bar tick sum
   3840, every rest column present, tuplet bracket spans, bend arrow spans, slide type (shift vs
   legato), tie vs ghost parentheses, string numbers of chords/dead notes.

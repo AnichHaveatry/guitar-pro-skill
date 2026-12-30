@@ -52,7 +52,7 @@ node toolkit/scripts/gp_verify.mjs out.gp
 python -I toolkit/scripts/pdf_gp_audit.py out.gp work/transcription/score.json --out work/gp-audit.json
 
 # 6. Render the result; alphaTab output is a preview, not a Guitar Pro acceptance test.
-node toolkit/scripts/gp_render_pages.mjs out.gp work/preview/page 1400
+node toolkit/scripts/gp_render.mjs out.gp -o work/preview/page --dpi 150
 
 # 7. Inspect only flagged source systems, or a small initial sample.
 python -I toolkit/scripts/pdf_transcribe.py overlay work/transcription/score.json --out work/overlays --page 0 --system 0

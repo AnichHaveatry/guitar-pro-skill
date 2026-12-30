@@ -394,21 +394,16 @@ probe exports. A drum-kit track is one staff (`Staves/Staff` with the usual 6-ze
 
 ## Preview rendering
 
-- `gp_verify --render out.svg` renders one (possibly partial) SVG via `renderSvg`.
-- For multi-page previews listen to `ScoreRenderer.partialRenderFinished` (each event carries the
-  SVG of one system), stack the partials into A4-proportioned pages and write one SVG per page
-  (see the `gp_render_pages.mjs` pattern: insert `<style>text{font-family:Bravura;font-size:24px;stroke:none}</style>`
-  into each page, wrap it in a white `<rect>` background).
-- Rasterising the SVGs needs alphaTab's Bravura font, e.g.
-  `resvg --use-font-file <alphaTab>/dist/font/Bravura.otf --background white -w 1100 in.svg out.png`.
-- `gp_render_pages.mjs` calls `renderer.renderScore(score, [0])`, i.e. **track 0 only** — a drum /
-  second track stays invisible in its output. For another track write a small probe with
-  `renderer.renderScore(score, [trackIndex])` (partial SVG per `partialRenderFinished` event; each
-  page is one wide system).
-- `gp_render_pages.mjs` writes each partial render — one system — as its own page, so a page is a
-  wide, short strip on an otherwise blank page; a mostly empty page is complete. For visual
-  review crop each page PNG into left/right halves and upscale them so TAB digits, accidentals
-  and tempo marks are legible at full width.
+- `gp_render.mjs` is the full-page renderer (GP-like A4 pages as PNG/SVG/PDF, page or vertical
+  layout; options and known differences in `references/gp-render.md`).
+- `gp_verify --render out.svg` renders one (possibly partial) SVG via `renderSvg` — enough for a
+  quick structural look.
+- For a custom alphaTab probe listen to `ScoreRenderer.partialRenderFinished` (each event carries
+  the SVG of one system). `renderer.renderScore(score, tracks)` draws the given track indices —
+  pass `[trackIndex]` for a drum or other non-first track. Before rasterising, give each partial
+  `<style>text{font-family:Bravura;…}</style>` and a white `<rect>` background; alphaTab's
+  Bravura font is `<alphaTab>/dist/font/Bravura.otf` (also embedded in
+  `scripts/assets/embedded.mjs`, which `gp_render.mjs` unpacks for resvg).
 - alphaTab paints notes of non-first voices (voice index > 0) with `secondaryGlyphColor`
   (`rgba(0,0,0,0.39)`): a kick voice or lower piano voice looks grey in previews although GP draws
   it black. Not a file defect.

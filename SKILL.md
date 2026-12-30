@@ -1,7 +1,7 @@
 ---
 name: guitar-pro
 license: MIT
-description: Read, generate, edit, verify and preview Guitar Pro 7/8 (.gp) scores — guitar tablature, non-stringed piano / pitched and multi-track scores (transposing instruments, lyrics) and percussion (drum-kit) tracks — with techniques including bends, slides, hammer-on/pull-off, tapping, natural/artificial harmonics, palm mute, let ring, vibrato, grace notes, dead notes, ties, arpeggio, brush/strum, tuplets. Converts MusicXML / alphaTex / legacy GP into .gp, transcribes PDF scores (SMuFL text-layer, fontless-vector multi-staff, or an Audiveris OMR draft), edits GP8 display settings, and validates the result. Use whenever the user asks to create, inspect, edit, transcribe, arrange for guitar, or validate a Guitar Pro score (GP7/GP8, .gp), or mentions 吉他谱、六线谱、Guitar Pro、TAB 谱、钢琴谱、架子鼓谱、扒谱、改编成吉他谱.
+description: Read, generate, edit, verify, render and preview Guitar Pro 7/8 (.gp) scores — guitar tablature, non-stringed piano / pitched and multi-track scores (transposing instruments, lyrics) and percussion (drum-kit) tracks — with techniques including bends, slides, hammer-on/pull-off, tapping, natural/artificial harmonics, palm mute, let ring, vibrato, grace notes, dead notes, ties, arpeggio, brush/strum, tuplets. Converts MusicXML / alphaTex / legacy GP into .gp, transcribes PDF scores (SMuFL text-layer, fontless-vector multi-staff, or an Audiveris OMR draft), edits GP8 display settings, and validates the result. Use whenever the user asks to create, inspect, edit, transcribe, arrange for guitar, or validate a Guitar Pro score (GP7/GP8, .gp), or mentions 吉他谱、六线谱、Guitar Pro、TAB 谱、钢琴谱、架子鼓谱、扒谱、改编成吉他谱.
 ---
 
 # guitar-pro
@@ -84,7 +84,7 @@ as `toolkit/scripts/…` (see "Work on a job copy of the toolkit" above):
 | `scripts/omr_mxl_model.py <file.mxl> -o score.json` | Convert an Audiveris MusicXML draft into `guitar-pro-pdf-score/1`; every repair is listed in `warnings` |
 | `scripts/gp_from_pdf_model.mjs <score.json> -o <out.gp>` | Build a non-stringed GP from `guitar-pro-pdf-score/1`: one track per `meta.parts` part (piano fallback), voices, transposition, lyrics; rejects invalid tick sums |
 | `scripts/pdf_gp_audit.py <file.gp> <score.json>` | Independent GPIF diff for every staff/track: pitches, clefs, marks, ties, slurs, tempo, directions, pedals, transposition, lyrics and playback positions |
-| `scripts/gp_render_pages.mjs <in.gp> [prefix] [width]` | Render every GP page to SVG and, with resvg available, PNG |
+| `scripts/gp_render.mjs <input.gp> -o <outdir> [--format png\|svg\|pdf] [--name N] [--dpi 300] [--tracks auto\|all\|visible\|0\|0,1] [--layout auto\|page\|vertical] [--pages all\|N\|A-B] [--transparent]` | Render the score to GP-like A4 pages (PNG/SVG/PDF); `--dpi 150` for review, `--layout vertical` for the continuous view; details in `references/gp-render.md` |
 | `scripts/gp_binary_stylesheet.py <file.gp> [--list] [--get KEY] [--set KEY=VAL -o out.gp] [--drop-gp8-stylesheets]` | Read / patch a container's `Content/BinaryStylesheet` (track-name orientation, fonts, layout keys) and repack |
 | `scripts/selfcheck.mjs` | Self-check after any toolkit change (IR / piano / PDF model multi-voice & multi-track / independent audit) |
 
@@ -105,12 +105,15 @@ file is done. `PASS` means the re-parsed `.gp` matches the intended IR event-by-
 | `references/pdf-model-schema.md` | editing `guitar-pro-pdf-score/1` or adding a field/mark to the PDF builder — the model field contract |
 | `references/pdf-subagents.md` | delegating multi-page review or independent glyph investigations with file contracts |
 | `references/gp8-scroll-tab-video.md` | source is a video / screen capture of Guitar Pro 8's horizontally scrolling TAB (or GP8-rendered TAB images): frame stitching into a clean strip, GP8 scroll-view reading rules (rhythm row rests, tuplet brackets, ties vs ghost circles, bends, shift slides, slide-ins, dead-note chords), every-bar numbering patch (`System/barIndexDrawType=0`) |
+| `references/gp-render.md` | rendering score pages to PNG/SVG/PDF: `gp_render.mjs` options, appearance matched to GP, known differences from GP (section markers, vertical-view breaks, PDF raster pages), alphaTab attribution |
 
 ## Workflow A — inspect an existing `.gp`
 
 1. `node toolkit/scripts/gp_read.mjs song.gp` → human-readable bars with string/fret, pitch and technique tags.
 2. `node toolkit/scripts/gp_read.mjs song.gp --json > song.ir.json` when the score must be edited.
-3. `node toolkit/scripts/gp_verify.mjs song.gp --render song.svg` to check the file and get a visual preview.
+3. `node toolkit/scripts/gp_verify.mjs song.gp --render song.svg` to check the file and get a quick
+   SVG preview; `node toolkit/scripts/gp_render.mjs song.gp -o preview --dpi 150` for GP-like PNG
+   pages.
 
 ## Workflow B — generate a new score from scratch
 
@@ -121,8 +124,9 @@ file is done. `PASS` means the re-parsed `.gp` matches the intended IR event-by-
    validates this before writing.
 3. `node toolkit/scripts/gp_compile.mjs song.ir.json -o song.gp` (add `--dump-tex` to inspect the
    generated alphaTex). Fix every `ERROR` in the IR and rerun.
-4. `node toolkit/scripts/gp_verify.mjs song.gp --expect song.ir.json --render song.svg --width 1100`.
-5. Report the output path, event count, warnings, and the SVG preview path to the user.
+4. `node toolkit/scripts/gp_verify.mjs song.gp --expect song.ir.json`.
+5. Render GP-like PNG pages for review: `node toolkit/scripts/gp_render.mjs song.gp -o preview --dpi 150`.
+   Report the output path, event count, warnings, and the preview path to the user.
 
 ## Workflow C — edit an existing `.gp`
 
@@ -131,7 +135,8 @@ file is done. `PASS` means the re-parsed `.gp` matches the intended IR event-by-
    capacities intact (when adding notes, re-balance durations in that voice).
 3. `node toolkit/scripts/gp_compile.mjs edited.ir.json -o edited.gp` — the built-in verifier compares
    the compiled file against the edited IR.
-4. `node toolkit/scripts/gp_verify.mjs edited.gp --expect edited.ir.json --render edited.svg`.
+4. `node toolkit/scripts/gp_verify.mjs edited.gp --expect edited.ir.json`; then render pages with
+   `node toolkit/scripts/gp_render.mjs edited.gp -o preview --dpi 150` and read them.
 
 Limit: recompiling writes a clean MIDI-engine file — see "Known limits". State this to the user if
 the source file used RSE/audio.
@@ -181,9 +186,9 @@ the source file used RSE/audio.
    assumption.
 2. Place the notes with `references/fretboard-fingering.md` (fingering shapes, chord grips) as those
    rules direct.
-3. After writing the IR: `gp_compile` (must report `PASS`), then `gp_verify --render preview.svg`
-   and read the preview (string jumps, chord shapes, high frets per the limits in
-   `references/fretboard-fingering.md`).
+3. After writing the IR: `gp_compile` (must report `PASS`), then render pages with
+   `node toolkit/scripts/gp_render.mjs out.gp -o preview --dpi 150` and read them (string jumps,
+   chord shapes, high frets per the limits in `references/fretboard-fingering.md`).
 4. Report what was changed (global/local octave shifts, dropped staves/voices, any techniques the
    user asked for).
 
@@ -252,8 +257,8 @@ stems, empty bars, shared `<Rhythms>`, section patching) are in `references/gpif
    pitched notes), so `gp_verify --expect` cannot diff them. Check the alphaTab model directly
    (`ScoreLoader.loadScoreFromBytes` → `track.percussionArticulations`, `note.percussionArticulation`,
    `note.isGhost`, beat durations vs the expected per-bar ticks; compare against the job's event
-   table) and still run `gp_verify` for file structure. `gp_render_pages.mjs` draws track 0 only —
-   preview a drum track with `renderer.renderScore(score, [trackIndex])`; alphaTab paints
+   table) and still run `gp_verify` for file structure. `gp_render.mjs --tracks <index>` renders a
+   drum track (default `auto` follows the track saved as active in the file); alphaTab paints
    non-first voices grey.
 4. **Track-name / short-name orientation** is a BinaryStylesheet setting
    (`System/horizontalTrackNameOnFirstSystem`, `System/horizontalTrackNameOnOtherSystems`), not a
