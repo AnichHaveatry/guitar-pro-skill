@@ -419,7 +419,7 @@ def _key_for_system(system, staff, atoms, labels, space):
         kind = "sharp" if "sharp" in labs else "flat" if "flat" in labs else None
         if not kind:
             continue
-        if not (staff["x0"] - space <= atom["nx"] < staff["x0"] + space * 10):
+        if not (staff["x0"] - space <= atom["nx"] < staff["x0"] + space * 12):
             continue
         if staff["top"] - space * 3 < _cy(atom) < staff["bot"] + space * 3:
             key_glyphs.append((atom["nx"], kind, i))
@@ -468,7 +468,7 @@ def _assign_system_clefs(system, atoms, labels, space):
             continue
         # nearest staff by centre
         best = min(range(len(staves)), key=lambda k: abs(cy - (staves[k]["top"] + staves[k]["bot"]) / 2))
-        out[names[best]].append({"x": atom["nx"], "cy": cy, "kind": kind})
+        out[names[best]].append({"x": atom["nx"], "xx": atom["xx"], "cy": cy, "kind": kind})
     for name in out:
         out[name].sort(key=lambda c: c["x"])
     return out
@@ -493,8 +493,13 @@ def resolve_pitches(page_records, page_data, rulebook, warnings):
         atoms, systems = page["atoms"], page["systems"]
         space = staff_space_for_page([s for sys in systems for s in _system_staves(sys)[1]])
         labels = [rulebook.labels_for(a, space) for a in atoms]
-        ctx = {"space": space, "labels": labels, "clefs": {}, "keys": {}, "base_clef": {}}
+        ctx = {"space": space, "labels": labels, "clefs": {}, "keys": {}, "base_clef": {},
+               "midkeys": {}, "cur_keys": {}}
         last_keys = {}
+        recs_by_sys = {}
+        for r in page_records:
+            if r["page"] == page["number"]:
+                recs_by_sys.setdefault(r["sys"], []).append(r)
         for si, system in enumerate(systems):
             names, staves = _system_staves(system)
             defaults = _clef_defaults(staves)
@@ -502,6 +507,14 @@ def resolve_pitches(page_records, page_data, rulebook, warnings):
             ctx["clefs"][si] = seqs
             for idx, (st, box) in enumerate(zip(names, staves)):
                 ctx["keys"][(si, st)] = _key_for_system(system, box, atoms, labels, space)
+                # A key signature printed again inside the system (mid-system key change) starts at
+                # a bar boundary: look for a >=2 glyph sharp/flat cluster just right of each later
+                # bar's x0, measured against that staff's box.
+                for r in recs_by_sys.get(si, [])[1:]:
+                    rbox = dict(box, x0=r["x0"], x1=r["x1"])
+                    k_acc, k_ids = _key_for_system(system, rbox, atoms, labels, space)
+                    if k_acc and len(k_ids) >= 2:
+                        ctx["midkeys"][(si, r["x0"], st)] = (k_acc, k_ids)
                 seq = seqs[st]
                 if seq and seq[0]["x"] <= box["x0"] + 8 * space:
                     base = seq[0]["kind"]
@@ -525,11 +538,18 @@ def resolve_pitches(page_records, page_data, rulebook, warnings):
             system = systems[record["sys"]]
             names, staves = _system_staves(system)
             si = record["sys"]
-            key_acc = ctx["keys"][(si, names[0])][0]
+            for st in names:
+                mk = ctx["midkeys"].get((si, record["x0"], st))
+                if mk and mk[0] != ctx["cur_keys"].get((si, st), ctx["keys"][(si, st)][0]):
+                    ctx["cur_keys"][(si, st)] = mk[0]
+                    if st == names[0]:
+                        warnings.append(f"bar {global_number}: mid-system key signature change to "
+                                        f"{mk[0]} accidentals")
+            key_acc = ctx["cur_keys"].get((si, names[0]), ctx["keys"][(si, names[0])][0])
             bar = {"no": global_number, "page": record["page"], "sys": si,
                    "x0": record["x0"], "x1": record["x1"], "time": "4/4",
                    "key": {"accidentals": key_acc, "mode": "Major"}, "clef": {}, "staff": {}}
-            staff_keys = {st: ctx["keys"][(si, st)][0] for st in names}
+            staff_keys = {st: ctx["cur_keys"].get((si, st), ctx["keys"][(si, st)][0]) for st in names}
             if len(set(staff_keys.values())) > 1:
                 warnings.append(f"bar {bar['no']}: staves carry different key signatures "
                                 f"{staff_keys}; GP stores one key per bar, using the first staff")
@@ -539,6 +559,9 @@ def resolve_pitches(page_records, page_data, rulebook, warnings):
             key_ids_union = set()
             for st in names:
                 key_ids_union |= ctx["keys"][(si, st)][1]
+                mid = ctx["midkeys"].get((si, record["x0"], st))
+                if mid:
+                    key_ids_union |= mid[1]
             for i, atom in enumerate(atoms):
                 if i in key_ids_union:
                     continue
@@ -557,7 +580,10 @@ def resolve_pitches(page_records, page_data, rulebook, warnings):
                 staff = _staff_box(system, st)
                 key_acc_staff = staff_keys[st]
                 base_clef = ctx["base_clef"][(si, st)]
-                staff_clefs = [c for c in ctx["clefs"][si][st] if c["x"] >= staff["x0"] - 2 * space]
+                # A cue clef printed just left of the barline (courtesy clef) applies to this bar:
+                # keep clefs whose right edge reaches into the bar start.
+                staff_clefs = [c for c in ctx["clefs"][si][st]
+                               if c.get("xx", c["x"]) >= staff["x0"] - 1.5 * space]
                 accidental_atoms = acc_by_staff[st]
                 previous = {}
                 output_events = []
@@ -691,8 +717,8 @@ def resolve_ties(bars, arcs, page_data=None):
         # Slur tips sit above (over-slur) or below (under-slur) the notehead, within the same system.
         def side_ok(entry):
             dy = entry["note"]["cy"] - ye
-            return 0 <= dy <= 4.0 * space if above else 0 >= dy >= -4.0 * space
-        near = [e for e in notes if e["page"] == page_number and abs(e["note"]["cx"] - x) <= 1.2 * space
+            return 0 <= dy <= 6.5 * space if above else 0 >= dy >= -6.5 * space
+        near = [e for e in notes if e["page"] == page_number and abs(e["note"]["cx"] - x) <= 2.6 * space
                 and (staff_hint is None or e["staff"] == staff_hint)
                 and (sys_index is None or e["sys"] == sys_index) and side_ok(e)]
         if not near:

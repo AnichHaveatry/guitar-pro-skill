@@ -151,11 +151,11 @@ def _height(atom):
 
 def detect_staves(atoms, page_width):
     horizontal = [a for a in atoms if a["op"] in ("S", "s") and a["nc"] == 0 and a["nl"] == 1
-                  and _height(a) < 1 and _width(a) > page_width * 0.30]
+                  and _height(a) < 1 and _width(a) > page_width * 0.12]
     if not horizontal:
         return [], ["No long horizontal staff-line candidates found"]
     widest = max(_width(a) for a in horizontal)
-    lines = sorted([a for a in horizontal if _width(a) >= widest * 0.60], key=lambda a: (a["ny"], a["nx"]))
+    lines = sorted([a for a in horizontal if _width(a) >= widest * 0.15], key=lambda a: (a["ny"], a["nx"]))
     staves = []
     i = 0
     while i + 4 < len(lines):

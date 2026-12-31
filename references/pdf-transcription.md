@@ -166,10 +166,24 @@ Limits — read the extractor `warnings` first; each is a review item, not a suc
   at the system's left edge) group staves into parts: a braced pair becomes one Piano-style part,
   unbraced staves become separate parts. Names/programs/transpositions are not inferred — edit
   `meta.parts` or pass `--parts-json`.
+- Staff-line candidates are horizontal stroke atoms wider than 12 % of the page width and 15 % of the
+  widest stroke. A final system holding a single bar can be much shorter than the others (its staff
+  lines ~17 % of the page width, ~19 % of the widest system): with wider thresholds that system is
+  dropped whole, so `probe`/`extract` report one bar fewer and ties into the last bar dangle. Check
+  the printed bar count against the model; the width limits only filter junk horizontals and leave
+  the five-line grouping unchanged.
 - Rests with augmentation dots are matched to the rest glyph (one or two dots) like notehead dots.
 - Clefs (`treble`, `bass`, `alto`, `tenor`), key signatures, note pitch lookup, marks, ties/slurs and
   pedals operate per staff from the system's staff boxes; dynamics/hairpins between staves attach to
   the nearest staff above/below. Pedal markers on multi-part systems carry a `staff` target.
+- Cue-size clefs (0.8× the normal clef) at courtesy positions and mid-bar clef changes carry their
+  own rules: `outline.clef.treble.small` (nc 26, nl 0, 2.05×5.69 space) and `outline.clef.bass.small`
+  (nc 18, nl 1, 1.69×2.78 space). Without them the staff keeps the previous clef and every pitch
+  after the change is wrong (a bass staff still read in treble, or the reverse). A courtesy clef
+  printed just left of a barline belongs to the next bar: the per-bar clef window keeps a clef whose
+  right edge (`xx`) reaches `staff.x0 - 1.5` spaces, while the glyph `x` (left edge) still decides
+  which notes it applies to. Verify cue-clef positions by re-reading the clef at the first note of
+  the affected bars.
 - Current limits: only single-voice bars are extracted; overlapping voices on one staff are reported
   by the tick audit (draft failures are expected and must be fixed in the model or split by hand);
   fontless slur/tie/section detection remains limited (the 4-staff ensemble fixture still has tick
@@ -194,19 +208,31 @@ Limits — read the extractor `warnings` first; each is a review item, not a suc
   note whose printed accidental is re-derived from the key signature alone needs a pitch check.
 - Tuplet digits: a printed `3` is attached to the single best group of three consecutive 16th notes
   on one staff (nearest horizontally, then to the staff centre). Other tuplet ratios are not inferred.
+  An outline renderer draws the triplet `3` at nc 27 (0.92×1.30 space, `outline.tuplet.three`),
+  taller than its bar-number digits (0.82×1.16 space at the staff's left edge). When the digit is
+  not classified the group stays unchained and the bar fails the tick audit (one 16th too long, e.g.
+  4080 vs 3840 ticks); the tick error is the symptom, the missing rule the cause.
 - Ties and slurs: each arc tip is matched to a notehead in the same system. First by the head band
   (notehead vertical span ±0.5 space, widened once to ±1.05 space; cost = horizontal offset +
   4 × vertical miss, so an overlapping chord member's band does not steal a tie arc). Slur tips
   float above or below the staff instead of touching the head, so a tip that misses the band is
-  matched by x (±1.2 spaces) to the top note of the stack under it (arc above) or the bottom note
-  (arc below), within 4 spaces on that side. With both ends resolved: same staff, same pitch and
-  consecutive events (no rest and no same-pitch note between them on that staff's timeline — other
-  voices of a merged bar do not break it) is a tie; anything else is a slur. A curve broken by a
-  system break arrives as two half-arcs — outgoing at the right system edge, incoming within ~9
-  spaces of the next system's left edge — and they are paired (same-pitch consecutive → tie, else
-  one slur from the outgoing note to the incoming one); an unpaired half falls back to the same-pitch
-  note in the next/previous bar. Curves with one resolved end and no next/previous system become a
-  one-ended slur; with no end at all they go to `unresolved_arcs` with a reason. Slur entries carry
+  matched by x (±2.6 spaces) to the top note of the stack under it (arc above) or the bottom note
+  (arc below), within 6.5 spaces on that side. Long phrase slurs over a run of notes put their tips
+  2–2.5 spaces outside the first/last head, and arcs drawn over a bass staff while it is in a treble
+  clef sit 5–5.5 spaces above the head: narrower limits leave many one-ended slurs and mis-pair a
+  phrase slur ending a system with a same-pitch note starting the next system as a false tie. With
+  both ends resolved: same staff, same pitch and consecutive events (no rest and no same-pitch note
+  between them on that staff's timeline — other voices of a merged bar do not break it) is a tie;
+  anything else is a slur. A curve broken by a system break arrives as two half-arcs — outgoing at
+  the right system edge, incoming within ~9 spaces of the next system's left edge — and they are
+  paired (same-pitch consecutive → tie, else one slur from the outgoing note to the incoming one);
+  an unpaired half falls back to the same-pitch note in the next/previous bar. That fallback turns a
+  phrase slur ending a system into a tie whenever the next system's first note has the same pitch —
+  cross-check every tie that spans a system break against the source. Widened x limits also let a
+  tie's continuation arc (the second half of a tied chord's arc on the final chord) resolve as a
+  slur from a note to itself (same bar, same x): drop such self-slurs in the job model. Curves with
+  one resolved end and no next/previous system become a one-ended slur; with no end at all they go
+  to `unresolved_arcs` with a reason. Slur entries carry
   resolved endpoints (`from_*`/`to_*`), are built into the GP legato chain and compared by the audit.
   A tie into a chord member is one entry per pitch; a tied chord draws one arc per pitch (above the
   top and below the bottom notehead) and the resolver can drop one of them silently — compare the
@@ -224,7 +250,10 @@ Limits — read the extractor `warnings` first; each is a review item, not a suc
   with 6 spaces above and 7 below — low ledger notes push wedges under a bass staff up to ~6
   spaces down. A wedge pushed further than that by a dense low passage (e.g. ~10 spaces below the
   bass staff) falls into the next system's "above" window and is attributed to the wrong system/bar;
-  check every extracted wedge's bar against the source overlay and correct it in the model.
+  check every extracted wedge's bar against the source overlay and correct it in the model. A wedge
+  drawn as a filled solid triangle (no separate strokes) is not detected by this stroke-pair test at
+  all: read them off the overlay where the dynamics change and add the `hairpins` entries in the job
+  model.
 - Printed expression words (`cresc.`, `dim.`, performance sentences) on fontless pages are letter
   outlines: the automatic path cannot read them. Enter them from the rendered page as `free_text`
   beats (schema `free_text`; mirror any `cresc.`/`dim.` dashed lines into `dims` and any wedge into
@@ -237,15 +266,32 @@ Limits — read the extractor `warnings` first; each is a review item, not a suc
   becomes `dims` entries covering every beat of **both staves** framed between the leftmost word
   letter and the right end of the dashed line (the same range rule as the sustain pedal, see the
   faithful-reading rules). Vector atoms cannot read the word, so the entries are always
-  `type: decresc`, `text: dim.`; when the printed word is `cresc.`, flip `type` to `cresc`.
-- Key-signature window: the reader collects sharp/flat glyphs within 10 spaces right of the staff
-  start. On a system whose first note carries an accidental printed just after the key signature,
-  that accidental can be counted as one more key glyph (wrong key, swallowed accidental). Check the
-  first accidental of each system; a job wrapper can narrow the window for that engraving. When a
-  system's key signature differs from its neighbours or the piece's key, count the sharp/flat
-  glyphs right of the clef on the rendered system crop (a 2-sharp D major signature can come out
-  as 3) and correct that system's bars in the model.
-- Dashed ottava lines down to about 2.5 spaces are detected. A bare arpeggio squiggle with no
+  `type: decresc`, `text: dim.`; when the printed word is `cresc.`, flip `type` to `cresc`. A dashed
+  ottava line (8va/8vb with its `8`/`8va` label) also matches this pattern and is then reported as a
+  `dim.` range on both staves: check every automatic `dims` entry against the source and clear the
+  ones that belong to ottavas.
+- Key-signature window: the reader collects sharp/flat glyphs within 12 spaces right of the staff
+  start. A six-flat signature ends ~10 spaces out (the 6th flat at about +10.05 spaces), so a
+  10-space window cut it off and read G♭ major as 5 flats (every C natural again); widen rather than
+  patch bars when the last accidental of a dense signature is missing. On a system whose first note
+  carries an accidental printed just after the key signature, that accidental can be counted as one
+  more key glyph (wrong key, swallowed accidental). Check the first accidental of each system; a job
+  wrapper can narrow the window for that engraving. When a system's key signature differs from its
+  neighbours or the piece's key, count the sharp/flat glyphs right of the clef on the rendered
+  system crop (a 2-sharp D major signature can come out as 3) and correct that system's bars in the
+  model.
+- Mid-system key change: a new key signature can be reprinted inside a system after a double
+  barline (e.g. 3 flats → 6 flats at the start of a new section that shares a system with the end
+  of the previous one). The system-start reader only sees the first signature, so the first bars of
+  the new section keep the old key while the next system reads the new one. The reader runs the
+  same sharp/flat cluster test for every later bar of the system against that bar's own box and
+  switches the key from the bar holding a ≥ 2-accidental cluster onward (warning `mid-system key
+  signature change to N accidentals`); those glyphs are also removed from the accidental
+  candidates. Spot-check the first bar after a mid-system reprint against the printed signature.
+- Dashed ottava lines down to about 2.5 spaces are detected. When an 8va bracket spans a system
+  break or several bars, its automatic range can stop early (later bars uncovered) or attach its `8`
+  to the other staff as `8vb`: compare each bracket's staff, direction and covered notes with the
+  source and rebuild the entry in the job model. A bare arpeggio squiggle with no
   arrowhead is rolled low-to-high (`direction: up`) with a warning — confirm descending rolls.
 - Pedals: a horizontal line below the staff with no `Ped.` text and no pedal already open is not a
   pedal (warning only), so stray rules do not invent pedal spans.
@@ -597,7 +643,9 @@ of staff space, never fixed pixels. Each rule has an id, label, inclusive geomet
 short evidence. Multiple rules may share a label for renderer variants; ambiguous classifications
 must remain reviewable. Rules named `*.pdfkit` / `*.generic` cover two earlier renderers; the
 `outline.*` rules cover a path-outline renderer (heads drawn as 4-curve paths with separate
-counters, treble clef `nc 26` / `nl 0`, double-hook flag labelled `flag_sixteenth`). The blob /
+counters, treble clef `nc 26` / `nl 0`, double-hook flag labelled `flag_sixteenth`, cue-size clefs
+`outline.clef.*.small` for courtesy and mid-bar clef changes, triplet digit `outline.tuplet.three`
+nc 27). The blob /
 zigzag / italic rules (`rest.eighth.blob`, `rest.quarter.zigzag`, `accidental.natural.hollow`,
 `dynamic.f.italic`, `accent.wedge`, `staccato.dot`) cover a filled-path renderer whose detached flags
 share the rest shape, whose accented chords carry one `>` wedge and a separate small staccato dot,
